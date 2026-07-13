@@ -1,0 +1,125 @@
+@import "tailwindcss" source(none);
+@source "../src";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-live: var(--live);
+  --color-live-foreground: var(--live-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-ring-offset-background: var(--background);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+}
+
+/* Modern dark SaaS — deep slate + electric blue */
+:root, .dark {
+  --radius: 0.75rem;
+  --background: oklch(0.16 0.02 260);
+  --foreground: oklch(0.97 0.01 250);
+  --card: oklch(0.20 0.02 260);
+  --card-foreground: oklch(0.97 0.01 250);
+  --popover: oklch(0.20 0.02 260);
+  --popover-foreground: oklch(0.97 0.01 250);
+  --primary: oklch(0.70 0.20 252);
+  --primary-foreground: oklch(0.15 0.02 260);
+  --primary-glow: oklch(0.78 0.18 240);
+  --secondary: oklch(0.26 0.02 260);
+  --secondary-foreground: oklch(0.97 0.01 250);
+  --muted: oklch(0.24 0.02 260);
+  --muted-foreground: oklch(0.68 0.02 255);
+  --accent: oklch(0.30 0.05 260);
+  --accent-foreground: oklch(0.97 0.01 250);
+  --destructive: oklch(0.62 0.22 25);
+  --destructive-foreground: oklch(0.98 0 0);
+  --success: oklch(0.72 0.17 155);
+  --success-foreground: oklch(0.15 0.02 260);
+  --live: oklch(0.65 0.24 22);
+  --live-foreground: oklch(0.98 0 0);
+  --border: oklch(0.30 0.02 260);
+  --input: oklch(0.24 0.02 260);
+  --ring: oklch(0.70 0.20 252);
+  --sidebar: oklch(0.18 0.02 260);
+  --sidebar-foreground: oklch(0.92 0.01 250);
+  --sidebar-primary: oklch(0.70 0.20 252);
+  --sidebar-primary-foreground: oklch(0.15 0.02 260);
+  --sidebar-accent: oklch(0.26 0.02 260);
+  --sidebar-accent-foreground: oklch(0.97 0.01 250);
+  --sidebar-border: oklch(0.30 0.02 260);
+  --sidebar-ring: oklch(0.70 0.20 252);
+  --chart-1: oklch(0.70 0.20 252);
+  --chart-2: oklch(0.72 0.17 155);
+  --chart-3: oklch(0.78 0.18 60);
+  --chart-4: oklch(0.65 0.24 22);
+  --chart-5: oklch(0.65 0.20 310);
+
+  --gradient-hero: radial-gradient(ellipse at top,
+    oklch(0.30 0.10 252 / 0.5) 0%,
+    transparent 60%),
+    linear-gradient(180deg, oklch(0.16 0.02 260) 0%, oklch(0.13 0.02 260) 100%);
+  --gradient-primary: linear-gradient(135deg,
+    oklch(0.70 0.20 252) 0%,
+    oklch(0.78 0.18 240) 100%);
+  --shadow-glow: 0 0 60px -10px oklch(0.70 0.20 252 / 0.5);
+  --shadow-card: 0 8px 24px -10px oklch(0 0 0 / 0.4);
+}
+
+@layer base {
+  * { border-color: var(--color-border); }
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-feature-settings: "cv11", "ss01";
+  }
+  html { color-scheme: dark; }
+}
+
+@layer utilities {
+  .bg-hero { background: var(--gradient-hero); }
+  .bg-gradient-primary { background: var(--gradient-primary); }
+  .shadow-glow { box-shadow: var(--shadow-glow); }
+  .shadow-card { box-shadow: var(--shadow-card); }
+  .pulse-live {
+    animation: pulse-live 1.6s ease-in-out infinite;
+  }
+  @keyframes pulse-live {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.55; }
+  }
+}

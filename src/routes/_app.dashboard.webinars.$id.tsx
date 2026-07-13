@@ -1,0 +1,931 @@
+import { createFileRoute, Link, Outlet, useMatchRoute, useNavigate } from "@tanstack/react-router";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, ExternalLink, Copy, Trash2, Users, Radio, Youtube, Save, Pencil, CreditCard, Upload, CheckCircle2, Film, Code2, Sparkles, MessageSquare, Trash, FileText, X } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { useServerFn } from "@tanstack/react-start";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { StatusBadge, formatScheduled } from "@/components/webinar-status";
+import { ShareButton } from "@/components/share-button";
+import { parseYouTubeId } from "@/lib/youtube";
+import { createMuxUpload, getMuxUploadStatus, deleteMuxAsset, getMuxTranscript, type TranscriptCue } from "@/lib/mux.functions";
+import { getRecordings, promoteRecordingToReplay, finalizeRecording } from "@/lib/recording.functions";
+import { generateAiChat, extractScriptText, type GeneratedMessage } from "@/lib/ai-chat.functions";
+import { toast } from "sonner";
+
+export const Route = createFileRoute("/_app/dashboard/webinars/$id")({
+  component: WebinarDetail,
+});
+
+function RecordingsSection({ webinarId }: { webinarId: string }) {
+  const fetchRecordings = useServerFn(getRecordings);
+  const promoteReplay = useServerFn(promoteRecordingToReplay);
+  const qc = useQueryClient();
+
+  const { data: recordings, isLoading } = useQuery({
+    queryKey: ["recordings", webinarId],
+    queryFn: async () => {
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) return [];
+      return fetchRecordings({ data: { webinarId, accessToken } });
+    },
+    refetchInterval: 15000,
+  });
+
+  const retryIngest = useServerFn(finalizeRecording);
+  const retryMux = useMutation({
+    mutationFn: async (rec: any) => {
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) throw new Error("Not signed in");
+      await retryIngest({ data: { recordingId: rec.id, webinarId, filePath: rec.file_path, accessToken } });
+      toast.success("Submitted to Mux — check back in a minute");
+      qc.invalidateQueries({ queryKey: ["recordings", webinarId] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const promote = useMutation({
+    mutationFn: async (recordingId: string) => {
+      if (!confirm("Use this recording as the replay for all future occurrences? This will replace any existing video.")) return;
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) throw new Error("Not signed in");
+      await promoteReplay({ data: { webinarId, recordingId, accessToken } });
+      toast.success("Recording promoted — webinar is now set to automated replay mode");
+      qc.invalidateQueries({ queryKey: ["webinar", webinarId] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  if (isLoading) return null;
+  if (!recordings?.length) return null;
+
+  function fmtDuration(s: number | null) {
+    if (!s) return "—";
+    const m = Math.floor(s / 60);
+    const sec = s % 60;
+    return `${m}:${String(sec).padStart(2, "0")}`;
+  }
+
+  return (
+    <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+      <h2 className="mb-4 text-base font-semibold">Recordings</h2>
+      <div className="space-y-3">
+        {recordings.map((rec: any) => (
+          <div key={rec.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
+            <div className="min-w-0">
+              <div className="text-sm font-medium truncate">
+                {rec.label || new Date(rec.started_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+              </div>
+              <div className="text-xs text-muted-foreground">
+                {rec.stopped_at ? (
+                  rec.mux_playback_id ? (
+                    <span className="text-emerald-400">Ready · {fmtDuration(rec.duration_seconds)}</span>
+                  ) : rec.processing_error ? (
+                    <span className="text-red-400" title={rec.processing_error}>Error: {rec.processing_error}</span>
+                  ) : (
+                    <span className="animate-pulse text-muted-foreground">
+                      {rec.egress_status === "complete" ? "Uploading to Mux…" : rec.egress_status ? `Egress: ${rec.egress_status}` : "Processing…"}
+                    </span>
+                  )
+                ) : (
+                  <span className="text-red-400">● Recording</span>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              {rec.file_path && !rec.mux_playback_id && (rec.processing_error || !rec.mux_asset_id) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => retryMux.mutate(rec)}
+                  disabled={retryMux.isPending}
+                >
+                  {rec.mux_asset_id ? "Retry Mux" : "Submit to Mux"}
+                </Button>
+              )}
+              {rec.mux_playback_id && (
+                <a
+                  href={`https://stream.mux.com/${rec.mux_playback_id}.m3u8`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs text-primary hover:underline"
+                >
+                  Preview
+                </a>
+              )}
+              {rec.mux_playback_id && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => promote.mutate(rec.id)}
+                  disabled={promote.isPending}
+                >
+                  Use as replay
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-muted-foreground hover:text-destructive"
+                onClick={async () => {
+                  if (!confirm("Delete this recording?")) return;
+                  await (supabase as any).from("recordings").delete().eq("id", rec.id);
+                  qc.invalidateQueries({ queryKey: ["recordings", webinarId] });
+                }}
+              >
+                Delete
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AiChatSection({ webinarId, title, durationMin, muxAssetId }: { webinarId: string; title: string; durationMin: number; muxAssetId: string | null }) {
+  const generate = useServerFn(generateAiChat);
+  const extract = useServerFn(extractScriptText);
+  const fetchTranscript = useServerFn(getMuxTranscript);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [script, setScript] = useState("");
+  const [uploadedFile, setUploadedFile] = useState<string | null>(null);
+  const [extracting, setExtracting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<GeneratedMessage[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [transcriptCues, setTranscriptCues] = useState<TranscriptCue[] | null>(null);
+  const [checkingTranscript, setCheckingTranscript] = useState(false);
+
+  async function handleUseTranscript() {
+    if (!muxAssetId) return;
+    setCheckingTranscript(true);
+    try {
+      const result = await fetchTranscript({ data: { assetId: muxAssetId } });
+      if (result.errored) {
+        toast.error("Transcript generation failed for this video.");
+      } else if (!result.ready) {
+        toast.info("Transcript is still processing — try again in a minute.");
+      } else {
+        setTranscriptCues(result.cues!);
+        toast.success(`Transcript loaded — ${result.cues!.length} lines.`);
+      }
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setCheckingTranscript(false);
+    }
+  }
+
+  function fmt(secs: number) {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m}:${String(s).padStart(2, "0")}`;
+  }
+
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setExtracting(true);
+    setUploadedFile(file.name);
+    try {
+      if (file.type === "text/plain" || file.name.endsWith(".txt")) {
+        const text = await file.text();
+        setScript(text);
+      } else {
+        const buf = await file.arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        let binary = "";
+        const chunk = 8192;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+        }
+        const base64 = btoa(binary);
+        const text = await extract({ data: { base64, mimeType: file.type, filename: file.name } });
+        setScript(text);
+      }
+      toast.success("Script extracted from file.");
+    } catch (err) {
+      toast.error("Could not extract text: " + (err as Error).message);
+      setUploadedFile(null);
+    } finally {
+      setExtracting(false);
+      e.target.value = "";
+    }
+  }
+
+  function clearFile() {
+    setUploadedFile(null);
+    setScript("");
+  }
+
+  async function handleGenerate() {
+    if (!transcriptCues && !script.trim()) return toast.error("Add your video script first.");
+    setBusy(true);
+    try {
+      const msgs = await generate({
+        data: transcriptCues
+          ? { transcriptCues, durationMinutes: durationMin, webinarTitle: title }
+          : { script, durationMinutes: durationMin, webinarTitle: title },
+      });
+      setPreview(msgs);
+      toast.success(`${msgs.length} messages generated — review and save.`);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSave() {
+    if (!preview.length) return;
+    setSaving(true);
+    try {
+      const rows = preview.map((m) => ({
+        webinar_id: webinarId,
+        display_name: m.display_name,
+        body: m.body,
+        video_offset_seconds: m.video_offset_seconds,
+        user_id: null,
+      }));
+      const { error } = await supabase.from("chat_messages").insert(rows);
+      if (error) throw error;
+      toast.success(`${rows.length} chat messages saved!`);
+      setPreview([]);
+      setScript("");
+      setUploadedFile(null);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleClearAll() {
+    if (!confirm("Delete ALL AI-generated chat messages for this webinar? This cannot be undone.")) return;
+    const { error } = await supabase
+      .from("chat_messages")
+      .delete()
+      .eq("webinar_id", webinarId)
+      .is("user_id", null);
+    if (error) return toast.error(error.message);
+    toast.success("AI chat cleared");
+  }
+
+  return (
+    <div className="mt-6 rounded-xl border border-border bg-card p-6 shadow-card">
+      <div className="mb-2 flex items-center gap-2">
+        <Sparkles className="h-5 w-5 text-primary" />
+        <h2 className="text-lg font-semibold">AI Simulated Chat</h2>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        Upload your script or paste it below. AI generates realistic audience reactions timed to the content —
+        they appear in replay sessions exactly when the relevant moment plays.
+      </p>
+
+      <div className="mt-4 space-y-3">
+        {muxAssetId && !transcriptCues && (
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2">
+            <Button variant="outline" size="sm" onClick={handleUseTranscript} disabled={checkingTranscript}>
+              {checkingTranscript ? (
+                <><div className="mr-1.5 h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" /> Checking…</>
+              ) : (
+                <><Film className="mr-1.5 h-3.5 w-3.5" /> Use video transcript</>
+              )}
+            </Button>
+            <span className="text-xs text-muted-foreground">Auto-generated from your uploaded video — no script needed</span>
+          </div>
+        )}
+
+        {transcriptCues ? (
+          <div className="flex items-center gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm">
+            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+            <span>Using video transcript — {transcriptCues.length} lines, real timestamps</span>
+            <button onClick={() => setTranscriptCues(null)} className="ml-auto text-xs text-muted-foreground underline hover:text-foreground">
+              Use manual script instead
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* File upload row */}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={extracting}
+              >
+                {extracting ? (
+                  <><div className="mr-1.5 h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" /> Extracting…</>
+                ) : (
+                  <><Upload className="mr-1.5 h-3.5 w-3.5" /> Upload script file</>
+                )}
+              </Button>
+              {uploadedFile && (
+                <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted px-2.5 py-1 text-xs">
+                  <FileText className="h-3.5 w-3.5 text-primary" />
+                  <span className="max-w-[200px] truncate">{uploadedFile}</span>
+                  <button onClick={clearFile} className="ml-0.5 text-muted-foreground hover:text-foreground">
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
+              <span className="text-xs text-muted-foreground">.txt · .pdf · .docx</span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".txt,.pdf,.docx,.doc"
+                className="hidden"
+                onChange={handleFileChange}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="ai-script" className="text-sm">
+                Video script {uploadedFile ? <span className="font-normal text-muted-foreground">(from file)</span> : <span className="font-normal text-muted-foreground">— or paste directly</span>}
+              </Label>
+              <textarea
+                id="ai-script"
+                value={script}
+                onChange={(e) => setScript(e.target.value)}
+                rows={6}
+                placeholder="Paste your full video script here. Include timestamps if you have them, or just the raw script — the AI will figure out the timing from the content."
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm resize-y focus:outline-none focus:ring-1 focus:ring-ring"
+              />
+            </div>
+          </>
+        )}
+
+        <p className="text-xs text-muted-foreground">
+          Generates a constantly rolling chat — roughly one message every 3 seconds, tightly correlated to
+          what's being said at each moment (~{Math.max(0, Math.round((durationMin * 60 - 60) / 3))} messages for this {durationMin}-minute video).
+          Longer videos take longer to generate since each segment gets its own AI pass.
+        </p>
+        <div className="flex flex-wrap items-end gap-3">
+          <Button onClick={handleGenerate} disabled={busy || (!transcriptCues && !script.trim())} className="bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">
+            <Sparkles className="mr-1.5 h-4 w-4" />
+            {busy ? "Generating…" : "Generate chat"}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={handleClearAll} className="text-destructive hover:text-destructive">
+            <Trash className="mr-1.5 h-3.5 w-3.5" /> Clear all AI chat
+          </Button>
+        </div>
+      </div>
+
+      {preview.length > 0 && (
+        <div className="mt-5">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-sm font-medium">Preview — {preview.length} messages</span>
+            <div className="flex gap-2">
+              <Button variant="ghost" size="sm" onClick={() => setPreview([])}>Discard</Button>
+              <Button size="sm" onClick={handleSave} disabled={saving} className="bg-emerald-600 text-white hover:bg-emerald-700">
+                <MessageSquare className="mr-1.5 h-3.5 w-3.5" />
+                {saving ? "Saving…" : "Save to webinar"}
+              </Button>
+            </div>
+          </div>
+          <div className="max-h-72 overflow-y-auto rounded-lg border border-border divide-y divide-border">
+            {preview.map((m, i) => (
+              <div key={i} className="flex items-start gap-3 px-4 py-2.5">
+                <span className="mt-0.5 shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-mono text-muted-foreground">
+                  {fmt(m.video_offset_seconds)}
+                </span>
+                <div>
+                  <span className="text-xs font-semibold text-primary">{m.display_name}</span>
+                  <p className="text-sm text-foreground">{m.body}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EmbedSection({ slug }: { slug: string }) {
+  const [copied, setCopied] = useState(false);
+  const embedUrl = typeof window !== "undefined"
+    ? `${window.location.origin}/w/${slug}/embed`
+    : `/w/${slug}/embed`;
+  const snippet = `<iframe\n  src="${embedUrl}"\n  width="100%"\n  height="380"\n  style="border:none;border-radius:12px;max-width:440px;display:block;"\n  allowtransparency="true"\n></iframe>`;
+
+  async function copy() {
+    await navigator.clipboard.writeText(snippet);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+
+  return (
+    <div className="mt-6 rounded-xl border border-border bg-card p-6 shadow-card">
+      <div className="mb-2 flex items-center gap-2">
+        <Code2 className="h-5 w-5 text-primary" />
+        <h2 className="text-lg font-semibold">Embed form</h2>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        Paste this snippet anywhere on your sales page — Webflow, Framer, WordPress, or raw HTML. Visitors
+        register directly without leaving your site.
+      </p>
+      <div className="mt-4 overflow-hidden rounded-lg border border-border bg-muted">
+        <div className="flex items-center justify-between border-b border-border px-3 py-2">
+          <span className="text-xs text-muted-foreground">iframe embed code</span>
+          <Button size="sm" variant="ghost" className="h-7 gap-1.5 text-xs" onClick={copy}>
+            <Copy className="h-3.5 w-3.5" />
+            {copied ? "Copied!" : "Copy"}
+          </Button>
+        </div>
+        <pre className="overflow-x-auto p-4 text-xs leading-relaxed text-foreground">{snippet}</pre>
+      </div>
+      <div className="mt-3 flex items-center gap-2">
+        <a href={embedUrl} target="_blank" rel="noreferrer">
+          <Button variant="outline" size="sm">
+            <ExternalLink className="mr-1.5 h-3.5 w-3.5" /> Preview
+          </Button>
+        </a>
+        <span className="text-xs text-muted-foreground">Opens a standalone preview of the form</span>
+      </div>
+    </div>
+  );
+}
+
+function WebinarDetail() {
+  const { id } = Route.useParams();
+  const navigate = useNavigate();
+  const matchRoute = useMatchRoute();
+  const qc = useQueryClient();
+
+  const isNested =
+    !!matchRoute({ to: "/dashboard/webinars/$id/live", params: { id } }) ||
+    !!matchRoute({ to: "/dashboard/webinars/$id/edit", params: { id } });
+
+  const { data: webinar, isLoading } = useQuery({
+    queryKey: ["webinar", id],
+    enabled: !isNested,
+    queryFn: async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      const { data, error } = await supabase
+        .from("webinars")
+        .select("*")
+        .eq("id", id)
+        .eq("host_id", user!.id)
+        .single();
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const { data: registrations } = useQuery({
+    queryKey: ["registrations", id],
+    enabled: !isNested,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("registrations")
+        .select("*")
+        .eq("webinar_id", id)
+        .order("registered_at", { ascending: false });
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const { data: nextOccurrence } = useQuery({
+    queryKey: ["next-occ-host", id],
+    enabled: !isNested && !!(webinar as any)?.is_automated,
+    queryFn: async () => {
+      // A live occurrence's starts_at is necessarily in the past once it's actually
+      // live, so a blanket starts_at >= now() filter would drop it the moment it
+      // goes live. Match either a live occurrence (any starts_at) or a future scheduled one.
+      const { data } = await supabase
+        .from("webinar_occurrences")
+        .select("id, starts_at, status")
+        .eq("webinar_id", id)
+        .or(`status.eq.live,and(status.eq.scheduled,starts_at.gte.${new Date().toISOString()})`)
+        .order("starts_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      return data as { id: string; starts_at: string; status: string } | null;
+    },
+    refetchInterval: 15000,
+  });
+
+  const canGoLive = (webinar as any)?.is_automated ? nextOccurrence?.status === "live" : true;
+
+  const endSession = useMutation({
+    mutationFn: async () => {
+      if (!nextOccurrence) return;
+      const { error } = await supabase.rpc("end_occurrence" as any, { _occurrence_id: nextOccurrence.id });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Session ended.");
+      qc.invalidateQueries({ queryKey: ["next-occ-host", id] });
+      qc.invalidateQueries({ queryKey: ["webinar", id] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const [youtubeUrl, setYoutubeUrl] = useState("");
+  const [payUrl, setPayUrl] = useState("");
+  const [payLabel, setPayLabel] = useState("Pay Now");
+  const [payAutoMin, setPayAutoMin] = useState("");
+
+  // Mux upload state
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadStatus, setUploadStatus] = useState<"idle" | "uploading" | "processing" | "ready" | "error">("idle");
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadId, setUploadId] = useState<string | null>(null);
+  const createUpload = useServerFn(createMuxUpload);
+  const getUploadStatus = useServerFn(getMuxUploadStatus);
+  const deleteAsset = useServerFn(deleteMuxAsset);
+
+  async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadStatus("uploading");
+    setUploadProgress(0);
+    try {
+      const origin = window.location.origin;
+      const { uploadId: uid, uploadUrl } = await createUpload({ data: { corsOrigin: origin } });
+      setUploadId(uid);
+      await new Promise<void>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable) setUploadProgress(Math.round((ev.loaded / ev.total) * 100));
+        };
+        xhr.onload = () => (xhr.status < 400 ? resolve() : reject(new Error("Upload failed")));
+        xhr.onerror = () => reject(new Error("Upload failed"));
+        xhr.open("PUT", uploadUrl);
+        xhr.send(file);
+      });
+      setUploadStatus("processing");
+      setUploadProgress(100);
+      // Poll for asset readiness
+      const poll = setInterval(async () => {
+        try {
+          const result = await getUploadStatus({ data: { uploadId: uid } });
+          if (result.assetStatus === "ready" && result.playbackId && result.assetId) {
+            clearInterval(poll);
+            const { error } = await supabase
+              .from("webinars")
+              .update({ mux_asset_id: result.assetId, mux_playback_id: result.playbackId } as any)
+              .eq("id", id);
+            if (error) throw error;
+            qc.invalidateQueries({ queryKey: ["webinar", id] });
+            setUploadStatus("ready");
+            toast.success("Video ready!");
+          } else if (result.assetStatus === "errored") {
+            clearInterval(poll);
+            setUploadStatus("error");
+            toast.error("Video processing failed");
+          }
+        } catch { clearInterval(poll); setUploadStatus("error"); }
+      }, 3000);
+    } catch (err) {
+      setUploadStatus("error");
+      toast.error((err as Error).message);
+    }
+  }
+
+  async function handleRemoveMux() {
+    const w = webinar as any;
+    if (!w?.mux_asset_id) return;
+    if (!confirm("Remove this video? It will be deleted from Mux.")) return;
+    try {
+      await deleteAsset({ data: { assetId: w.mux_asset_id } });
+      await supabase.from("webinars").update({ mux_asset_id: null, mux_playback_id: null } as any).eq("id", id);
+      qc.invalidateQueries({ queryKey: ["webinar", id] });
+      setUploadStatus("idle");
+      toast.success("Video removed");
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  }
+
+  useEffect(() => {
+    setYoutubeUrl(webinar?.youtube_url ?? "");
+  }, [webinar?.youtube_url]);
+
+  useEffect(() => {
+    const w = webinar as any;
+    setPayUrl(w?.pay_button_url ?? "");
+    setPayLabel(w?.pay_button_label ?? "Pay Now");
+    setPayAutoMin(w?.pay_button_auto_minutes?.toString() ?? "");
+  }, [webinar]);
+
+  const saveYoutube = useMutation({
+    mutationFn: async (value: string) => {
+      const v = value.trim() || null;
+      if (v && !parseYouTubeId(v)) throw new Error("Invalid YouTube URL");
+      const { error } = await supabase
+        .from("webinars")
+        .update({ youtube_url: v })
+        .eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Saved");
+      qc.invalidateQueries({ queryKey: ["webinar", id] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const savePayButton = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase
+        .from("webinars")
+        .update({
+          pay_button_url: payUrl.trim() ? (/^https?:\/\//i.test(payUrl.trim()) ? payUrl.trim() : `https://${payUrl.trim()}`) : null,
+          pay_button_label: payLabel.trim() || "Pay Now",
+          pay_button_auto_minutes: payAutoMin ? parseInt(payAutoMin, 10) : null,
+        } as any)
+        .eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => { toast.success("Saved"); qc.invalidateQueries({ queryKey: ["webinar", id] }); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  if (isNested) return <Outlet />;
+
+  if (isLoading || !webinar) {
+    return <div className="p-10 text-center text-muted-foreground">Loading…</div>;
+  }
+
+  const publicUrl = `${window.location.origin}/w/${webinar.slug}`;
+
+  async function copyUrl() {
+    await navigator.clipboard.writeText(publicUrl);
+    toast.success("Registration link copied");
+  }
+
+  async function handleDelete() {
+    if (!confirm("Delete this webinar? This cannot be undone.")) return;
+    const { error } = await supabase.from("webinars").delete().eq("id", id);
+    if (error) return toast.error(error.message);
+    toast.success("Webinar deleted");
+    navigate({ to: "/dashboard" });
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl p-4 md:p-8">
+      <Link to="/dashboard" className="mb-5 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="h-4 w-4" /> Back to webinars
+      </Link>
+
+      {/* Header */}
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="mb-2">
+            <StatusBadge
+              status={(webinar as any)?.is_automated
+                ? (nextOccurrence?.status === "live" ? "live" : "scheduled")
+                : webinar.status}
+              scheduledAt={(webinar as any)?.is_automated && nextOccurrence
+                ? nextOccurrence.starts_at
+                : webinar.scheduled_at}
+            />
+          </div>
+          <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{webinar.title}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {(webinar as any)?.is_automated ? (
+              nextOccurrence ? (
+                <>
+                  Automated ·{" "}
+                  {nextOccurrence.status === "live" ? (
+                    <span className="text-emerald-400 font-medium">Live now</span>
+                  ) : (
+                    <>Next: {new Date(nextOccurrence.starts_at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</>
+                  )}
+                  {" "}· {webinar.duration_min} min
+                </>
+              ) : (
+                <>Automated · {webinar.duration_min} min</>
+              )
+            ) : (
+              <>{formatScheduled(webinar.scheduled_at)} · {webinar.duration_min} min</>
+            )}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/dashboard/webinars/$id/edit" params={{ id }}>
+            <Button variant="outline" size="sm"><Pencil className="mr-1 h-3.5 w-3.5" /> Edit</Button>
+          </Link>
+          <Button variant="outline" size="sm" onClick={handleDelete}>
+            <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete
+          </Button>
+          <ShareButton url={publicUrl} title={webinar.title} text={`Join my webinar: ${webinar.title}`} />
+          {(webinar as any)?.is_automated && nextOccurrence?.status === "live" && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => { if (confirm("End this live session now?")) endSession.mutate(); }}
+              disabled={endSession.isPending}
+            >
+              {endSession.isPending ? "Ending…" : "End session"}
+            </Button>
+          )}
+          {canGoLive ? (
+            <Link to="/dashboard/webinars/$id/live" params={{ id }}>
+              <Button size="sm" className="bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">
+                <Radio className="mr-1 h-3.5 w-3.5" /> Go live
+              </Button>
+            </Link>
+          ) : (
+            <Button
+              size="sm"
+              disabled
+              title="This webinar isn't live yet — wait for the scheduled session to start."
+              className="bg-gradient-primary text-primary-foreground shadow-glow"
+            >
+              <Radio className="mr-1 h-3.5 w-3.5" /> Go live
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {/* Stats row */}
+      <div className="mb-6 grid gap-3 grid-cols-3">
+        <div className="rounded-xl border border-border bg-card p-4 shadow-card">
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><Users className="h-3.5 w-3.5" /> Registrations</div>
+          <div className="mt-1.5 text-2xl font-semibold">{registrations?.length ?? 0}</div>
+        </div>
+        <div className="rounded-xl border border-border bg-card p-4 shadow-card">
+          <div className="text-xs text-muted-foreground">Status</div>
+          <div className="mt-1.5 text-base font-medium capitalize">
+            {(webinar as any)?.is_automated
+              ? (nextOccurrence?.status === "live" ? "Live" : "Scheduled")
+              : webinar.status}
+          </div>
+        </div>
+        <div className="rounded-xl border border-border bg-card p-4 shadow-card">
+          <div className="text-xs text-muted-foreground">Recording</div>
+          <div className="mt-1.5 text-base font-medium">
+            {webinar.recording_url ? <a href={webinar.recording_url} className="text-primary hover:underline">View</a> : <span className="text-muted-foreground">—</span>}
+          </div>
+        </div>
+      </div>
+
+      {/* Two-column layout */}
+      <div className="grid min-w-0 gap-6 lg:grid-cols-3">
+
+        {/* ── Left / Main (2 cols) ── */}
+        <div className="min-w-0 space-y-6 lg:col-span-2">
+
+          {/* Registration link */}
+          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+            <h2 className="mb-3 text-base font-semibold">Registration page</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="flex-1 truncate rounded-md bg-muted px-3 py-2 text-sm min-w-0">{publicUrl}</code>
+              <Button variant="outline" size="sm" onClick={copyUrl}><Copy className="mr-1 h-3.5 w-3.5" /> Copy</Button>
+              <a href={publicUrl} target="_blank" rel="noreferrer">
+                <Button variant="outline" size="sm"><ExternalLink className="mr-1 h-3.5 w-3.5" /> Open</Button>
+              </a>
+            </div>
+          </div>
+
+          {/* Embed form */}
+          <EmbedSection slug={webinar.slug} />
+
+          {/* AI Chat */}
+          <AiChatSection webinarId={webinar.id} title={webinar.title} durationMin={webinar.duration_min} muxAssetId={(webinar as any).mux_asset_id ?? null} />
+
+          {/* Recordings */}
+          <RecordingsSection webinarId={webinar.id} />
+
+          {/* Recent registrations */}
+          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+            <h2 className="mb-4 text-base font-semibold">Recent registrations</h2>
+            {!registrations?.length ? (
+              <p className="text-sm text-muted-foreground">No registrations yet — share your link to start collecting signups.</p>
+            ) : (
+              <div className="divide-y divide-border">
+                {registrations.slice(0, 20).map((r) => (
+                  <div key={r.id} className="flex items-center justify-between py-3">
+                    <div>
+                      <div className="text-sm font-medium">{r.name || r.email}</div>
+                      <div className="text-xs text-muted-foreground">{r.email}</div>
+                    </div>
+                    <div className="text-xs text-muted-foreground">{new Date(r.registered_at).toLocaleString()}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ── Right / Settings sidebar ── */}
+        <div className="min-w-0 space-y-5">
+
+          {/* Video upload */}
+          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+            <div className="mb-2 flex items-center gap-2">
+              <Film className="h-4 w-4 text-primary" />
+              <h2 className="text-base font-semibold">Video (Mux)</h2>
+            </div>
+            <p className="mb-3 text-xs text-muted-foreground">
+              {(webinar as any)?.mux_playback_id ? "Video uploaded and ready." : "Upload your webinar video for precise sync and no overlays."}
+            </p>
+            {(webinar as any)?.mux_playback_id && uploadStatus !== "uploading" && uploadStatus !== "processing" ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-400">
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Ready
+                </div>
+                <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+                  <Upload className="mr-1 h-3.5 w-3.5" /> Replace
+                </Button>
+                <Button variant="ghost" size="sm" onClick={handleRemoveMux}>Remove</Button>
+              </div>
+            ) : uploadStatus === "uploading" ? (
+              <div className="space-y-1.5">
+                <div className="text-xs text-muted-foreground">Uploading… {uploadProgress}%</div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                  <div className="h-full bg-gradient-primary transition-all" style={{ width: `${uploadProgress}%` }} />
+                </div>
+              </div>
+            ) : uploadStatus === "processing" ? (
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                Processing…
+              </div>
+            ) : uploadStatus === "error" ? (
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-destructive">Upload failed</span>
+                <Button variant="outline" size="sm" onClick={() => { setUploadStatus("idle"); fileInputRef.current?.click(); }}>Retry</Button>
+              </div>
+            ) : (
+              <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+                <Upload className="mr-1 h-3.5 w-3.5" /> Upload video
+              </Button>
+            )}
+            <input ref={fileInputRef} type="file" accept="video/*" className="hidden" onChange={handleFileSelect} />
+          </div>
+
+          {/* YouTube */}
+          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+            <div className="mb-2 flex items-center gap-2">
+              <Youtube className="h-4 w-4 text-primary" />
+              <h2 className="text-base font-semibold">YouTube (fallback)</h2>
+            </div>
+            <p className="mb-3 text-xs text-muted-foreground">Paste a YouTube URL to simulate live with a pre-recorded video.</p>
+            <div className="space-y-2">
+              <Input
+                value={youtubeUrl}
+                onChange={(e) => setYoutubeUrl(e.target.value)}
+                placeholder="https://youtu.be/…"
+                className="text-sm"
+              />
+              <div className="flex gap-2">
+                <Button size="sm" onClick={() => saveYoutube.mutate(youtubeUrl)}
+                  disabled={saveYoutube.isPending || (youtubeUrl ?? "") === (webinar.youtube_url ?? "")}>
+                  <Save className="mr-1 h-3.5 w-3.5" /> Save
+                </Button>
+                {webinar.youtube_url && (
+                  <Button variant="ghost" size="sm" onClick={() => { setYoutubeUrl(""); saveYoutube.mutate(""); }}>Remove</Button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Pay Now Button */}
+          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+            <div className="mb-2 flex items-center gap-2">
+              <CreditCard className="h-4 w-4 text-primary" />
+              <h2 className="text-base font-semibold">Pay Now Button</h2>
+            </div>
+            <p className="mb-3 text-xs text-muted-foreground">Show a checkout button to attendees during the live session.</p>
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Payment URL</Label>
+                <Input value={payUrl} onChange={(e) => setPayUrl(e.target.value)} placeholder="https://checkout-link.com" className="text-sm" />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Button label</Label>
+                <Input value={payLabel} onChange={(e) => setPayLabel(e.target.value)} placeholder="Pay Now" className="text-sm" />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Auto-show after (minutes)</Label>
+                <Input type="number" min="1" value={payAutoMin} onChange={(e) => setPayAutoMin(e.target.value)} placeholder="e.g. 20" className="text-sm" />
+              </div>
+              <Button size="sm" onClick={() => savePayButton.mutate()} disabled={savePayButton.isPending}>
+                <Save className="mr-1 h-3.5 w-3.5" /> Save
+              </Button>
+            </div>
+          </div>
+
+          {/* Description */}
+          {webinar.description && (
+            <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+              <h2 className="mb-2 text-base font-semibold">Description</h2>
+              <p className="whitespace-pre-line text-xs text-muted-foreground">{webinar.description}</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

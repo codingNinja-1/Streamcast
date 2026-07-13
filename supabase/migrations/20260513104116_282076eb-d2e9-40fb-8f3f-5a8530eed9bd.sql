@@ -1,0 +1,1 @@
+ALTER TABLE public.email_jobs ADD COLUMN IF NOT EXISTS preview_html text, ADD COLUMN IF NOT EXISTS preview_subject text;

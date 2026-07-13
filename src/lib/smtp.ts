@@ -1,0 +1,44 @@
+import nodemailer, { type Transporter } from "nodemailer";
+
+let _transporter: Transporter | undefined;
+let _transporterKey: string | undefined;
+
+function getSmtpTransporter(opts: { host: string; port: number; user: string; password: string }): Transporter {
+  const key = `${opts.host}:${opts.port}:${opts.user}`;
+  if (_transporter && _transporterKey === key) return _transporter;
+  _transporter = nodemailer.createTransport({
+    host: opts.host,
+    port: opts.port,
+    secure: opts.port === 465,
+    auth: { user: opts.user, pass: opts.password },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 10_000,
+  });
+  _transporterKey = key;
+  return _transporter;
+}
+
+export function getSmtpConfigFromEnv() {
+  const host = process.env.SMTP_HOST;
+  const port = process.env.SMTP_PORT;
+  const user = process.env.SMTP_USER;
+  const password = process.env.SMTP_PASSWORD;
+  const from = process.env.SMTP_FROM;
+  if (!host || !port || !user || !password || !from) return null;
+  return { host, port: Number(port), user, password, from };
+}
+
+export async function sendSmtpMail(opts: { to: string; subject: string; html: string }): Promise<{ ok: boolean; error?: string }> {
+  const config = getSmtpConfigFromEnv();
+  if (!config) {
+    return { ok: false, error: "Email delivery not configured (missing SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASSWORD/SMTP_FROM)" };
+  }
+  try {
+    const transporter = getSmtpTransporter(config);
+    await transporter.sendMail({ from: config.from, to: opts.to, subject: opts.subject, html: opts.html });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "send failed" };
+  }
+}

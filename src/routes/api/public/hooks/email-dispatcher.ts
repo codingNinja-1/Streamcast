@@ -1,0 +1,130 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { sendSmtpMail } from "@/lib/smtp";
+import { DEFAULT_TEMPLATES, renderTemplateEmail, type EmailTemplate } from "@/lib/email-template";
+
+type EmailJob = {
+  id: string;
+  kind: string;
+  to_email: string | null;
+  to_name: string | null;
+  webinar_id: string | null;
+  occurrence_id: string | null;
+  registration_id: string | null;
+};
+
+function formatDate(iso: string, tz: string) {
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      dateStyle: "full",
+      timeStyle: "short",
+      timeZone: tz,
+    }).format(new Date(iso));
+  } catch {
+    return new Date(iso).toUTCString();
+  }
+}
+
+async function loadTemplates(): Promise<Record<string, EmailTemplate>> {
+  const { data } = await supabaseAdmin.from("email_templates").select("kind,subject,body");
+  const templates: Record<string, EmailTemplate> = { ...DEFAULT_TEMPLATES };
+  for (const row of data ?? []) {
+    templates[row.kind] = { subject: row.subject, body: row.body };
+  }
+  return templates;
+}
+
+async function sendOne(job: EmailJob, origin: string, templates: Record<string, EmailTemplate>): Promise<{ ok: boolean; error?: string }> {
+  if (!job.to_email) return { ok: false, error: "no recipient" };
+
+  const supabase = supabaseAdmin;
+  // Lookup webinar + occurrence for context
+  const { data: webinar } = job.webinar_id
+    ? await supabase
+        .from("webinars")
+        .select("id,title,slug,duration_min,timezone,scheduled_at")
+        .eq("id", job.webinar_id)
+        .maybeSingle()
+    : { data: null };
+  if (!webinar) return { ok: false, error: "webinar not found" };
+
+  let whenIso: string | null = webinar.scheduled_at ?? null;
+  if (job.occurrence_id) {
+    const { data: occ } = await supabase
+      .from("webinar_occurrences")
+      .select("starts_at")
+      .eq("id", job.occurrence_id)
+      .maybeSingle();
+    if (occ?.starts_at) whenIso = occ.starts_at;
+  }
+
+  let joinToken: string | null = null;
+  if (job.registration_id) {
+    const { data: reg } = await supabase
+      .from("registrations")
+      .select("join_token")
+      .eq("id", job.registration_id)
+      .maybeSingle();
+    joinToken = reg?.join_token ?? null;
+  }
+
+  const tz = webinar.timezone || "UTC";
+  const whenStr = whenIso ? formatDate(whenIso, tz) : "";
+  const template = templates[job.kind] ?? { subject: `Update about {{webinar_title}}`, body: `Update about {{webinar_title}}.` };
+  const { subject, html } = renderTemplateEmail({
+    template,
+    toName: job.to_name,
+    vars: {
+      webinar_title: webinar.title,
+      when: whenStr,
+      duration_min: String(webinar.duration_min),
+    },
+    joinUrl: joinToken ? `${origin}/w/${webinar.slug}/live?t=${joinToken}` : null,
+    registrationUrl: `${origin}/w/${webinar.slug}`,
+    ctaLabel: job.kind === "live_now" ? "Join now" : "Open webinar room",
+  });
+
+  // Always store the rendered preview so it can be inspected from the dashboard.
+  await supabase
+    .from("email_jobs")
+    .update({ preview_html: html, preview_subject: subject })
+    .eq("id", job.id);
+
+  return sendSmtpMail({ to: job.to_email, subject, html });
+}
+
+export async function runEmailDispatcher(origin: string) {
+  const supabase = supabaseAdmin;
+
+  const { data: jobs, error } = await supabase.rpc("pop_due_email_jobs", { _limit: 25 });
+  if (error) {
+    return { error: error.message };
+  }
+  const templates = await loadTemplates();
+  const results: { id: string; ok: boolean; error?: string }[] = [];
+  for (const j of (jobs ?? []) as EmailJob[]) {
+    const r = await sendOne(j, origin, templates);
+    await supabase.rpc("mark_email_job", { _id: j.id, _ok: r.ok, _error: r.error ?? undefined });
+    results.push({ id: j.id, ok: r.ok, error: r.error });
+  }
+  return { ok: true, processed: results.length, results };
+}
+
+export const Route = createFileRoute("/api/public/hooks/email-dispatcher")({
+  server: {
+    handlers: {
+      POST: async ({ request }) => {
+        if (request.headers.get("x-cron-secret") !== process.env.CRON_SECRET) {
+          return new Response("Unauthorized", { status: 401 });
+        }
+        const url = new URL(request.url);
+        const origin = `${url.protocol}//${url.host}`;
+        const result = await runEmailDispatcher(origin);
+        if ("error" in result) {
+          return new Response(JSON.stringify(result), { status: 500 });
+        }
+        return Response.json(result);
+      },
+    },
+  },
+});

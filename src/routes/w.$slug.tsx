@@ -1,0 +1,256 @@
+import { createFileRoute, useNavigate, notFound, Link, Outlet, useMatchRoute } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
+import { Calendar, Clock, Video, Check, Repeat } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { toast } from "sonner";
+import { formatScheduled } from "@/components/webinar-status";
+
+type Webinar = {
+  id: string;
+  title: string;
+  slug: string;
+  description: string | null;
+  scheduled_at: string;
+  duration_min: number;
+  cover_url: string | null;
+  status: string;
+  is_automated: boolean;
+  timezone: string;
+};
+type Occurrence = { id: string; starts_at: string; status: string };
+
+export const Route = createFileRoute("/w/$slug")({
+  loader: async ({ params }) => {
+    const { data, error } = await supabase
+      .from("webinars")
+      .select("id,title,slug,description,scheduled_at,duration_min,cover_url,status,is_automated,timezone")
+      .eq("slug", params.slug)
+      .neq("status", "draft")
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw notFound();
+    return { webinar: data as Webinar };
+  },
+  head: ({ loaderData }) => ({
+    meta: loaderData
+      ? [
+          { title: `${loaderData.webinar.title} — Live webinar` },
+          { name: "description", content: loaderData.webinar.description?.slice(0, 160) ?? "Register for this live webinar." },
+          { property: "og:title", content: loaderData.webinar.title },
+          { property: "og:description", content: loaderData.webinar.description?.slice(0, 160) ?? "" },
+        ]
+      : [],
+  }),
+  component: PublicRegistration,
+  errorComponent: () => <div className="grid min-h-screen place-items-center text-muted-foreground">Webinar not found.</div>,
+  notFoundComponent: () => <div className="grid min-h-screen place-items-center text-muted-foreground">Webinar not found.</div>,
+});
+
+function PublicRegistration() {
+  const { webinar } = Route.useLoaderData();
+  const { slug } = Route.useParams();
+  const navigate = useNavigate();
+  const matchRoute = useMatchRoute();
+
+  if (matchRoute({ to: "/w/$slug/live", params: { slug } })) return <Outlet />;
+  if (matchRoute({ to: "/w/$slug/embed", params: { slug } })) return <Outlet />;
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<{ token: string } | null>(null);
+  const [occurrences, setOccurrences] = useState<Occurrence[]>([]);
+  const [selectedOcc, setSelectedOcc] = useState<string | null>(null);
+
+  // Load occurrences for automated webinars
+  useEffect(() => {
+    if (!webinar.is_automated) return;
+    let cancelled = false;
+    (async () => {
+      const { data } = await supabase
+        .from("webinar_occurrences")
+        .select("id,starts_at,status")
+        .eq("webinar_id", webinar.id)
+        .gt("starts_at", new Date().toISOString())
+        .order("starts_at", { ascending: true })
+        .limit(20);
+      if (cancelled) return;
+      setOccurrences((data as Occurrence[]) ?? []);
+      if (data && data.length > 0) setSelectedOcc(data[0].id);
+    })();
+    return () => { cancelled = true; };
+  }, [webinar.id, webinar.is_automated]);
+
+  // Live countdown - based on selected occurrence (automated) or scheduled_at (one-off)
+  const targetTime = useMemo(() => {
+    if (webinar.is_automated) {
+      const sel = occurrences.find((o) => o.id === selectedOcc);
+      return sel ? new Date(sel.starts_at).getTime() : 0;
+    }
+    return new Date(webinar.scheduled_at).getTime();
+  }, [webinar, occurrences, selectedOcc]);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const diff = Math.max(0, targetTime - now);
+  const days = Math.floor(diff / 86400000);
+  const hours = Math.floor((diff % 86400000) / 3600000);
+  const mins = Math.floor((diff % 3600000) / 60000);
+  const secs = Math.floor((diff % 60000) / 1000);
+
+  async function register(e: React.FormEvent) {
+    e.preventDefault();
+    if (webinar.is_automated && !selectedOcc) return toast.error("Please pick a time.");
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.rpc("register_for_webinar", {
+        _webinar_id: webinar.id,
+        _email: email,
+        _name: name || undefined,
+        _occurrence_id: webinar.is_automated ? selectedOcc : undefined,
+      });
+      if (error) throw error;
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row?.join_token) throw new Error("Registration failed");
+      setDone({ token: row.join_token });
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Could not register");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function fmt(iso: string) {
+    return new Intl.DateTimeFormat(undefined, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: webinar.timezone || undefined,
+    }).format(new Date(iso));
+  }
+
+  return (
+    <div className="min-h-screen bg-hero">
+      <div className="mx-auto grid max-w-6xl gap-10 px-6 py-12 md:grid-cols-5 md:py-20">
+        <div className="md:col-span-3">
+          <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-border bg-card/50 px-3 py-1 text-xs text-muted-foreground">
+            {webinar.is_automated ? <Repeat className="h-3.5 w-3.5" /> : <Video className="h-3.5 w-3.5" />}
+            {webinar.is_automated ? "Recurring webinar" : "Live webinar"}
+          </div>
+          <h1 className="text-balance text-4xl font-semibold tracking-tight md:text-5xl">{webinar.title}</h1>
+          {webinar.description && (
+            <p className="mt-4 whitespace-pre-line text-lg text-muted-foreground">{webinar.description}</p>
+          )}
+
+          <div className="mt-8 grid gap-3 sm:grid-cols-2">
+            <InfoCard
+              icon={<Calendar className="h-4 w-4" />}
+              label={webinar.is_automated ? "Next session" : "When"}
+              value={webinar.is_automated
+                ? (occurrences[0] ? fmt(occurrences[0].starts_at) : "TBA")
+                : formatScheduled(webinar.scheduled_at)}
+            />
+            <InfoCard icon={<Clock className="h-4 w-4" />} label="Duration" value={`${webinar.duration_min} minutes`} />
+          </div>
+
+          {diff > 0 && (
+            <div className="mt-8 grid grid-cols-4 gap-3">
+              {[
+                { v: days, l: "Days" },
+                { v: hours, l: "Hours" },
+                { v: mins, l: "Min" },
+                { v: secs, l: "Sec" },
+              ].map(({ v, l }) => (
+                <div key={l} className="rounded-xl border border-border bg-card p-4 text-center shadow-card">
+                  <div className="text-3xl font-semibold text-foreground">{String(v).padStart(2, "0")}</div>
+                  <div className="mt-1 text-xs text-muted-foreground">{l}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="md:col-span-2">
+          <div className="sticky top-6 rounded-2xl border border-border bg-card p-6 shadow-card">
+            {done ? (
+              <div className="text-center">
+                <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full bg-success/15 text-success">
+                  <Check className="h-6 w-6" />
+                </div>
+                <h2 className="text-xl font-semibold">You're registered</h2>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  We've emailed you a confirmation. Save your join link below.
+                </p>
+                <div className="mt-4 rounded-lg bg-muted p-3 text-left">
+                  <div className="text-xs text-muted-foreground">Your join link</div>
+                  <code className="mt-1 block break-all text-xs">
+                    {window.location.origin}/w/{webinar.slug}/live?t={done.token}
+                  </code>
+                </div>
+                <Link
+                  to="/w/$slug/live"
+                  params={{ slug: webinar.slug }}
+                  search={{ t: done.token }}
+                  className="mt-4 inline-flex w-full items-center justify-center rounded-md bg-gradient-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-glow hover:opacity-90"
+                >
+                  Open webinar room
+                </Link>
+              </div>
+            ) : (
+              <>
+                <h2 className="text-xl font-semibold">Save your seat</h2>
+                <p className="mt-1 text-sm text-muted-foreground">It's free. We'll send a reminder email before it starts.</p>
+                <form onSubmit={register} className="mt-5 space-y-4">
+                  {webinar.is_automated && (
+                    <div className="space-y-1.5">
+                      <Label>Pick a time</Label>
+                      {occurrences.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">No upcoming sessions yet — check back soon.</p>
+                      ) : (
+                        <select
+                          className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                          value={selectedOcc ?? ""}
+                          onChange={(e) => setSelectedOcc(e.target.value)}
+                        >
+                          {occurrences.map((o) => (
+                            <option key={o.id} value={o.id}>{fmt(o.starts_at)}</option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  )}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="r-name">Your name</Label>
+                    <Input id="r-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Jane Doe" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="r-email">Email</Label>
+                    <Input id="r-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
+                  </div>
+                  <Button type="submit" disabled={busy || (webinar.is_automated && occurrences.length === 0)} className="w-full bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">
+                    {busy ? "Registering…" : "Register for free"}
+                  </Button>
+                </form>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function InfoCard({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-border bg-card p-4 shadow-card">
+      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">{icon} {label}</div>
+      <div className="mt-1 font-medium">{value}</div>
+    </div>
+  );
+}

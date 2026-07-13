@@ -1,0 +1,423 @@
+import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
+import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
+import { z } from "zod";
+import { useEffect, useCallback, useState, useRef } from "react";
+import { ArrowLeft, CreditCard, Eye } from "lucide-react";
+import { LiveStage } from "@/components/live-stage";
+import { YouTubeStage } from "@/components/youtube-stage";
+import { MuxStage } from "@/components/mux-stage";
+import { ChatPanel } from "@/components/chat-panel";
+import { ShareButton } from "@/components/share-button";
+import { getAttendeeLiveKitToken } from "@/lib/livekit.functions";
+import { supabase } from "@/integrations/supabase/client";
+import { useViewerCount } from "@/hooks/use-viewer-count";
+
+const Search = z.object({ t: z.string().optional() });
+
+export const Route = createFileRoute("/w/$slug/live")({
+  validateSearch: (s) => Search.parse(s),
+  component: AttendeeLive,
+  notFoundComponent: () => (
+    <div className="grid min-h-screen place-items-center text-muted-foreground">
+      Invalid join link.
+    </div>
+  ),
+});
+
+function JoinGateLiveStage({ url, token, title }: { url: string; token: string; title: string }) {
+  const [joined, setJoined] = useState(false);
+  if (!joined) {
+    return (
+      <div className="grid h-full place-items-center bg-background p-6">
+        <div className="flex flex-col items-center gap-6 text-center">
+          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 text-3xl">🎙️</div>
+          <div>
+            <div className="text-lg font-semibold">{title}</div>
+            <div className="mt-1 text-sm text-muted-foreground">Click below to join and enable your audio</div>
+          </div>
+          <button
+            onClick={() => setJoined(true)}
+            className="inline-flex items-center gap-2 rounded-full bg-primary px-8 py-3.5 text-base font-bold text-primary-foreground shadow-lg transition hover:opacity-90 active:scale-95"
+          >
+            ▶ Join Webinar
+          </button>
+          <p className="max-w-xs text-xs text-muted-foreground">
+            Your browser requires a tap before playing audio. Clicking above enables both video and sound.
+          </p>
+        </div>
+      </div>
+    );
+  }
+  return <LiveStage url={url} token={token} />;
+}
+
+function AttendeeLive() {
+  const { slug } = Route.useParams();
+  const { t } = Route.useSearch();
+  const fetchToken = useServerFn(getAttendeeLiveKitToken);
+
+  const { data: webinar, isLoading: loadingWebinar, error: webinarError } = useQuery({
+    queryKey: ["public-webinar", slug],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("webinars")
+        .select("id,title,slug,status,youtube_url,mux_playback_id,live_started_at,is_automated,host_id,pay_button_url,pay_button_label,pay_button_enabled")
+        .eq("slug", slug)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw notFound();
+      return data;
+    },
+    refetchInterval: 15000,
+  });
+
+  // For automated webinars, look up the registrant's occurrence via join token
+  const { data: regInfo } = useQuery({
+    queryKey: ["reg-occ", slug, t],
+    enabled: !!webinar?.is_automated && !!t,
+    queryFn: async () => {
+      const { data } = await supabase
+        .rpc("get_occurrence_by_join_token", { _join_token: t! })
+        .maybeSingle();
+      return data as { id: string; starts_at: string; ends_at: string; status: string; live_started_at: string | null } | null;
+    },
+    refetchInterval: 10000,
+  });
+
+  const qc = useQueryClient();
+
+  // Currently live occurrence (any attendee can use this)
+  const { data: liveOccurrence, isLoading: loadingLiveOcc } = useQuery({
+    queryKey: ["live-occ-anon", webinar?.id],
+    enabled: !!webinar?.is_automated && !!webinar?.id,
+    queryFn: async () => {
+      const { data } = await supabase
+        .rpc("get_current_live_occurrence", { _webinar_id: webinar!.id })
+        .maybeSingle();
+      return data as { id: string; starts_at: string; ends_at: string; status: string; live_started_at: string | null } | null;
+    },
+    refetchInterval: 10000,
+  });
+
+  // Next upcoming scheduled occurrence — used for the countdown modal.
+  // Look back 5 min so a just-started occurrence isn't dropped from the query
+  // before liveOccurrence has a chance to pick it up.
+  const { data: nextOccurrence } = useQuery({
+    queryKey: ["next-occ", webinar?.id],
+    enabled: !!webinar?.is_automated && !!webinar?.id,
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("webinar_occurrences")
+        .select("id, starts_at, status")
+        .eq("webinar_id", webinar!.id)
+        .eq("status", "scheduled")
+        .gte("starts_at", new Date(Date.now() - 5 * 60 * 1000).toISOString())
+        .order("starts_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      return data as { id: string; starts_at: string } | null;
+    },
+    refetchInterval: 15000,
+  });
+
+  // Real-time: when host toggles pay button, invalidate webinar query instantly
+  useEffect(() => {
+    if (!webinar?.id) return;
+    const channel = supabase
+      .channel(`webinar-ctrl:${webinar.id}`)
+      .on("postgres_changes",
+        { event: "UPDATE", schema: "public", table: "webinars", filter: `id=eq.${webinar.id}` },
+        () => qc.invalidateQueries({ queryKey: ["public-webinar", slug] })
+      )
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [webinar?.id]);
+
+  const endOccurrence = useMutation({
+    mutationFn: async (occurrenceId: string) => {
+      await supabase.rpc("end_occurrence", { _occurrence_id: occurrenceId });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["reg-occ", slug, t] });
+      qc.invalidateQueries({ queryKey: ["live-occ-anon", webinar?.id] });
+    },
+  });
+
+  const [sessionEnded, setSessionEnded] = useState(false);
+  const lastEndedOccIdRef = useRef<string | null>(null);
+
+  const handleEnded = useCallback((occurrenceId: string) => {
+    lastEndedOccIdRef.current = occurrenceId;
+    setSessionEnded(true);
+    endOccurrence.mutate(occurrenceId);
+  }, []);
+
+  // When a NEW occurrence (different from the one that just ended) goes live,
+  // reset sessionEnded so the new session plays automatically.
+  const liveOccurrence_id = liveOccurrence?.id;
+  useEffect(() => {
+    if (liveOccurrence_id && liveOccurrence_id !== lastEndedOccIdRef.current) {
+      setSessionEnded(false);
+    }
+  }, [liveOccurrence_id]);
+
+  // Auto-start the occurrence at its scheduled time so all attendees sync simultaneously
+  useEffect(() => {
+    if (!regInfo?.id || regInfo.status !== "scheduled") return;
+    const ms = new Date(regInfo.starts_at).getTime() - Date.now();
+
+    const doStart = async () => {
+      await supabase.rpc("start_occurrence", { _occurrence_id: regInfo.id });
+      qc.invalidateQueries({ queryKey: ["reg-occ", slug, t] });
+      qc.invalidateQueries({ queryKey: ["live-occ-anon", webinar?.id] });
+    };
+
+    if (ms <= 0) {
+      doStart();
+      return;
+    }
+    const timer = setTimeout(doStart, ms);
+    return () => clearTimeout(timer);
+  }, [regInfo?.id, regInfo?.status]);
+
+  const isMux = !!(webinar as any)?.mux_playback_id;
+  const isYouTube = !isMux && !!webinar?.youtube_url;
+  const isSimulated = isMux || isYouTube;
+
+  // The live occurrence to play — prefer the attendee's specific one if live, otherwise any live occurrence
+  const liveOccToPlay = (regInfo?.status === "live" ? regInfo : null) ?? liveOccurrence ?? null;
+
+  // Hard ceiling — if the video's own end-of-playback event never fires (shorter
+  // video than the scheduled slot, missed postMessage event, etc.) force the
+  // session to end at its scheduled ends_at so it can't stay "live" forever.
+  useEffect(() => {
+    if (!liveOccToPlay?.ends_at || !liveOccToPlay?.id || sessionEnded) return;
+    const ms = new Date(liveOccToPlay.ends_at).getTime() - Date.now();
+    if (ms <= 0) {
+      handleEnded(liveOccToPlay.id);
+      return;
+    }
+    const timer = setTimeout(() => handleEnded(liveOccToPlay.id), ms);
+    return () => clearTimeout(timer);
+  }, [liveOccToPlay?.id, liveOccToPlay?.ends_at, sessionEnded, handleEnded]);
+
+  // Countdown to the next scheduled occurrence.
+  // When it hits zero, act as a client-side fallback: call start_occurrence in case
+  // pg_cron missed the tick (e.g. project was paused), then poll aggressively until live.
+  const [countdown, setCountdown] = useState("--:--:--");
+  const startTriggeredRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!nextOccurrence?.starts_at || !nextOccurrence?.id) return;
+    let fastPollIv: ReturnType<typeof setInterval> | null = null;
+
+    const triggerStart = async () => {
+      if (startTriggeredRef.current === nextOccurrence.id) return;
+      startTriggeredRef.current = nextOccurrence.id;
+      await supabase.rpc("start_occurrence", { _occurrence_id: nextOccurrence.id });
+      // Immediately invalidate so the modal disappears without waiting 10s
+      qc.invalidateQueries({ queryKey: ["live-occ-anon", webinar?.id] });
+      qc.invalidateQueries({ queryKey: ["next-occ", webinar?.id] });
+      if (t) qc.invalidateQueries({ queryKey: ["reg-occ", slug, t] });
+      // Fast-poll every 2s until liveOccurrence appears (stops after 30s)
+      fastPollIv = setInterval(() => {
+        qc.invalidateQueries({ queryKey: ["live-occ-anon", webinar?.id] });
+      }, 2000);
+      setTimeout(() => { if (fastPollIv) clearInterval(fastPollIv); }, 30000);
+    };
+
+    const tick = () => {
+      const ms = new Date(nextOccurrence.starts_at).getTime() - Date.now();
+      if (ms <= 0) {
+        setCountdown("00:00:00");
+        triggerStart();
+        return;
+      }
+      const h = Math.floor(ms / 3600000);
+      const m = Math.floor((ms % 3600000) / 60000);
+      const s = Math.floor((ms % 60000) / 1000);
+      setCountdown(`${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`);
+    };
+    tick();
+    const iv = setInterval(tick, 1000);
+    return () => {
+      clearInterval(iv);
+      if (fastPollIv) clearInterval(fastPollIv);
+    };
+  }, [nextOccurrence?.id, nextOccurrence?.starts_at]);
+
+  // Only use live_started_at when the occurrence is actually live
+  const liveStartedAt =
+    (liveOccToPlay?.live_started_at ?? null)
+    ?? (!(webinar as any)?.is_automated && isSimulated ? webinar?.live_started_at : null);
+  const [videoTime, setVideoTime] = useState<number | null>(null);
+  useEffect(() => {
+    if (!liveStartedAt || !isSimulated || sessionEnded) { setVideoTime(null); return; }
+    const tick = () =>
+      setVideoTime(Math.max(0, Math.floor((Date.now() - new Date(liveStartedAt).getTime()) / 1000)));
+    tick();
+    const iv = setInterval(tick, 1000);
+    return () => clearInterval(iv);
+  }, [liveStartedAt, isSimulated, sessionEnded]);
+
+  // Only show Pay Now while the session is actively playing — not during pre-show countdown
+  const isSessionLive = !sessionEnded && (webinar?.is_automated
+    ? !!liveOccToPlay
+    : webinar?.status === "live");
+
+  const viewerCount = useViewerCount(webinar?.id, isSessionLive);
+  // LiveKit attendees still need a join token; simulated live is open.
+  const canFetchToken = !!webinar && !isSimulated && !!t;
+
+  const { data, isLoading: loadingToken, error: tokenError } = useQuery({
+    queryKey: ["lk-att", slug, t],
+    enabled: canFetchToken,
+    queryFn: () => fetchToken({ data: { slug, joinToken: t! } }),
+    staleTime: 1000 * 60 * 30,
+    retry: false,
+  });
+
+  const error = webinarError || tokenError;
+  if (error) {
+    const msg = (error as Error).message;
+    if (msg.includes("Invalid")) throw notFound();
+  }
+
+  const isLoading = loadingWebinar || (canFetchToken && loadingToken);
+  const shareUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/w/${slug}${isSimulated ? "/live" : ""}`
+      : "";
+
+  // Non-simulated webinars require a join token. Surface a clear message.
+  if (!loadingWebinar && webinar && !isSimulated && !t) {
+    return (
+      <div className="grid min-h-screen place-items-center p-6 text-center text-muted-foreground">
+        <div>
+          <p>This webinar requires a personal join link.</p>
+          <Link to="/w/$slug" params={{ slug }} className="mt-3 inline-block text-primary underline">
+            Register to get yours
+          </Link>
+        </div>
+      </div>
+    );
+  }
+  const title = webinar?.title ?? data?.title;
+
+  return (
+    <div className="flex h-[100dvh] flex-col bg-background">
+      <header className="flex items-center justify-between gap-2 border-b border-border px-3 py-2 md:px-4 md:py-3">
+        <Link
+          to="/w/$slug"
+          params={{ slug }}
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="h-4 w-4" /> Back
+        </Link>
+        {title && <div className="hidden truncate text-sm font-medium sm:block">{title}</div>}
+        <div className="flex items-center gap-2">
+          {isSessionLive && <span className="text-xs font-semibold text-red-500">● LIVE</span>}
+          {isSessionLive && viewerCount > 0 && (
+            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+              <Eye className="h-3.5 w-3.5" /> {viewerCount}
+            </span>
+          )}
+          {webinar && (
+            <ShareButton
+              url={shareUrl}
+              title={webinar.title}
+              text={`Watching live: ${webinar.title}`}
+            />
+          )}
+        </div>
+      </header>
+      <div className="flex flex-1 flex-col overflow-hidden md:flex-row">
+        <main className="relative min-h-0 flex-1 overflow-hidden">
+          {isLoading && (
+            <div className="grid h-full place-items-center text-muted-foreground">
+              Joining the webinar…
+            </div>
+          )}
+          {error && (
+            <div className="grid h-full place-items-center text-destructive">
+              {(error as Error).message}
+            </div>
+          )}
+          {/* Automated webinar — video plays when a live occurrence exists */}
+          {!isLoading && !error && webinar?.is_automated && (
+            <>
+              {liveOccToPlay && (
+                isMux ? (
+                  <MuxStage playbackId={(webinar as any).mux_playback_id} title={webinar!.title} startedAt={liveOccToPlay.starts_at} onEnded={() => handleEnded(liveOccToPlay.id)} />
+                ) : isYouTube ? (
+                  <YouTubeStage url={webinar!.youtube_url!} title={webinar!.title} startedAt={liveOccToPlay.starts_at} onEnded={() => handleEnded(liveOccToPlay.id)} />
+                ) : null
+              )}
+
+              {/* Countdown modal — overlays when not live */}
+              {!liveOccToPlay && !sessionEnded && !loadingLiveOcc && (
+                <div className="absolute inset-0 z-30 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+                  <div className="mx-4 w-full max-w-sm rounded-2xl border border-border bg-card p-8 text-center shadow-2xl">
+                    {nextOccurrence ? (
+                      <>
+                        <div className="text-xs font-medium uppercase tracking-widest text-muted-foreground">Next session starts in</div>
+                        <div className="mt-4 font-mono text-5xl font-bold tracking-tight text-primary">{countdown}</div>
+                        <div className="mt-3 text-sm text-muted-foreground">
+                          {new Date(nextOccurrence.starts_at).toLocaleString(undefined, {
+                            weekday: "short", month: "short", day: "numeric",
+                            hour: "2-digit", minute: "2-digit",
+                          })}
+                        </div>
+                        <p className="mt-5 text-xs text-muted-foreground">
+                          You'll be automatically connected when the session begins.
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <div className="text-base font-semibold">No upcoming sessions</div>
+                        <div className="mt-1 text-sm text-muted-foreground">Check back later or contact the host.</div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {sessionEnded && (
+                <div className="grid h-full place-items-center text-muted-foreground">
+                  Session ended — thank you for watching!
+                </div>
+              )}
+            </>
+          )}
+          {!isLoading && !error && !webinar?.is_automated && isSimulated && webinar && (
+            isMux ? (
+              <MuxStage playbackId={(webinar as any).mux_playback_id} title={webinar.title} startedAt={webinar.live_started_at} />
+            ) : (
+              <YouTubeStage url={webinar.youtube_url!} title={webinar.title} startedAt={webinar.live_started_at} />
+            )
+          )}
+          {!isLoading && !error && !webinar?.is_automated && !isSimulated && data && (
+            <JoinGateLiveStage url={data.url} token={data.token} title={data.title ?? title ?? ""} />
+          )}
+          {isSessionLive && (webinar as any)?.pay_button_enabled && (webinar as any)?.pay_button_url && (
+            <a
+              href={/^https?:\/\//i.test((webinar as any).pay_button_url) ? (webinar as any).pay_button_url : `https://${(webinar as any).pay_button_url}`}
+              target="_blank"
+              rel="noreferrer"
+              className="pointer-events-auto absolute bottom-6 left-1/2 z-20 -translate-x-1/2 inline-flex items-center gap-2 rounded-full bg-gradient-primary px-8 py-3.5 text-base font-bold text-white shadow-glow"
+            >
+              <CreditCard className="h-5 w-5" />
+              {(webinar as any).pay_button_label || "Pay Now"}
+            </a>
+          )}
+        </main>
+        {webinar && isSessionLive && <ChatPanel
+          webinarId={webinar.id}
+          hostId={(webinar as any).host_id}
+          videoTime={videoTime}
+          since={!isSimulated ? (regInfo?.starts_at ?? webinar.live_started_at) : null}
+        />}
+      </div>
+    </div>
+  );
+}

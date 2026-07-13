@@ -1,0 +1,112 @@
+import { Link, Outlet, useNavigate, useLocation } from "@tanstack/react-router";
+import { Video, LayoutDashboard, Plus, LogOut, Mail, ShieldCheck } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
+import { useIsAdmin } from "@/hooks/use-is-admin";
+import { useEffect } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+
+export function AppShell() {
+  const { user, loading } = useAuth();
+  const { isAdmin } = useIsAdmin();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    if (!loading && !user) {
+      navigate({ to: "/login", search: { redirect: location.pathname } as any });
+    }
+  }, [loading, user, navigate, location.pathname]);
+
+  if (loading || !user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      </div>
+    );
+  }
+
+  const isLive = location.pathname.endsWith("/live");
+  if (isLive) return <Outlet />;
+
+  async function signOut() {
+    await supabase.auth.signOut();
+    navigate({ to: "/login" });
+  }
+
+  return (
+    <div className="flex min-h-screen bg-background text-foreground">
+      {/* Desktop sidebar */}
+      <aside className="hidden w-60 flex-col border-r border-sidebar-border bg-sidebar p-4 md:flex">
+        <Link to="/" className="mb-8 flex items-center gap-2 px-2">
+          <div className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-primary shadow-glow">
+            <Video className="h-4 w-4 text-primary-foreground" />
+          </div>
+          <span className="text-lg font-semibold tracking-tight">Streamcast</span>
+        </Link>
+        <nav className="flex flex-1 flex-col gap-1">
+          <NavItem to="/dashboard" icon={<LayoutDashboard className="h-4 w-4" />} label="Webinars" />
+          <NavItem to="/dashboard/new" icon={<Plus className="h-4 w-4" />} label="New webinar" />
+          <NavItem to="/dashboard/emails" icon={<Mail className="h-4 w-4" />} label="Email log" />
+          {isAdmin && <NavItem to="/dashboard/admin" icon={<ShieldCheck className="h-4 w-4" />} label="Admin" />}
+        </nav>
+        <Button variant="ghost" className="justify-start gap-2 text-muted-foreground" onClick={signOut}>
+          <LogOut className="h-4 w-4" /> Sign out
+        </Button>
+      </aside>
+
+      {/* Mobile top header */}
+      <div className="fixed inset-x-0 top-0 z-40 flex items-center justify-between border-b border-border bg-background/95 px-4 py-3 backdrop-blur md:hidden">
+        <Link to="/" className="flex items-center gap-2">
+          <div className="grid h-7 w-7 place-items-center rounded-lg bg-gradient-primary shadow-glow">
+            <Video className="h-3.5 w-3.5 text-primary-foreground" />
+          </div>
+          <span className="text-base font-semibold tracking-tight">Streamcast</span>
+        </Link>
+        <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground" onClick={signOut}>
+          <LogOut className="h-4 w-4" />
+        </Button>
+      </div>
+
+      {/* Page content — padded for mobile header + bottom nav */}
+      <main className="flex-1 overflow-x-hidden pt-14 pb-20 md:pt-0 md:pb-0">
+        <Outlet />
+      </main>
+
+      {/* Mobile bottom navigation */}
+      <nav className="fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-background/95 backdrop-blur md:hidden">
+        <MobileNavItem to="/dashboard" icon={<LayoutDashboard className="h-5 w-5" />} label="Webinars" exact />
+        <MobileNavItem to="/dashboard/new" icon={<Plus className="h-5 w-5" />} label="New" />
+        <MobileNavItem to="/dashboard/emails" icon={<Mail className="h-5 w-5" />} label="Emails" />
+        {isAdmin && <MobileNavItem to="/dashboard/admin" icon={<ShieldCheck className="h-5 w-5" />} label="Admin" />}
+      </nav>
+    </div>
+  );
+}
+
+function NavItem({ to, icon, label }: { to: string; icon: React.ReactNode; label: string }) {
+  return (
+    <Link
+      to={to}
+      className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent"
+      activeProps={{ className: "bg-sidebar-accent text-sidebar-accent-foreground font-medium" }}
+      activeOptions={{ exact: to === "/dashboard" }}
+    >
+      {icon} {label}
+    </Link>
+  );
+}
+
+function MobileNavItem({ to, icon, label, exact }: { to: string; icon: React.ReactNode; label: string; exact?: boolean }) {
+  return (
+    <Link
+      to={to}
+      className="flex flex-1 flex-col items-center gap-1 py-3 text-muted-foreground transition-colors"
+      activeProps={{ className: "text-primary" }}
+      activeOptions={{ exact }}
+    >
+      {icon}
+      <span className="text-[10px] font-medium">{label}</span>
+    </Link>
+  );
+}

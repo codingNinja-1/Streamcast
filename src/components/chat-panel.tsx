@@ -1,0 +1,204 @@
+import { useEffect, useRef, useState } from "react";
+import { Send } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { toast } from "sonner";
+
+type Message = {
+  id: number;
+  display_name: string;
+  body: string;
+  created_at: string;
+  user_id: string | null;
+  video_offset_seconds: number | null;
+};
+
+export function ChatPanel({
+  webinarId,
+  hostId,
+  videoTime,
+  since,
+}: {
+  webinarId: string;
+  hostId?: string;
+  // Seconds into the current video — drives replay chat reveal. null = live/non-video stream.
+  videoTime?: number | null;
+  // ISO timestamp — filters messages for non-simulated live streams only.
+  since?: string | null;
+}) {
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [authUserId, setAuthUserId] = useState<string | null>(null);
+  const [name, setName] = useState(() => localStorage.getItem("chat_display_name") ?? "");
+  const [nameConfirmed, setNameConfirmed] = useState(() => !!localStorage.getItem("chat_display_name"));
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => {
+      if (!data.user) return;
+      setAuthUserId(data.user.id);
+      const displayName =
+        data.user.user_metadata?.display_name ||
+        data.user.email?.split("@")[0] ||
+        "Host";
+      setName(displayName);
+      setNameConfirmed(true);
+    });
+  }, []);
+
+  // Load history + subscribe to realtime
+  useEffect(() => {
+    let query = supabase
+      .from("chat_messages")
+      .select("id, display_name, body, created_at, user_id, video_offset_seconds")
+      .eq("webinar_id", webinarId)
+      .order("created_at", { ascending: true })
+      .limit(500);
+
+    // For non-video live streams use since filter; for video streams load all (filter client-side by offset)
+    if (videoTime == null && since) query = query.gte("created_at", since);
+
+    query.then(({ data }) => { if (data) setMessages(data as Message[]); });
+
+    const channel = supabase
+      .channel(`chat:${webinarId}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "chat_messages", filter: `webinar_id=eq.${webinarId}` },
+        (payload) => setMessages((prev) => [...prev, payload.new as Message])
+      )
+      .subscribe();
+
+    return () => { supabase.removeChannel(channel); };
+  }, [webinarId, since, videoTime == null]);
+
+  // Video mode: reveal only messages that have a recorded offset and have been "reached" by the video.
+  // Pre-show (videoTime=null, no since): show nothing — video hasn't started.
+  // Non-simulated live (since set, videoTime=null): show all (already filtered by since in query).
+  const visibleMessages = videoTime != null
+    ? messages.filter((m) => m.video_offset_seconds != null && m.video_offset_seconds <= videoTime)
+    : since
+    ? messages
+    : [];
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [visibleMessages.length]);
+
+  function confirmName() {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    localStorage.setItem("chat_display_name", trimmed);
+    setName(trimmed);
+    setNameConfirmed(true);
+  }
+
+  async function send(e: React.FormEvent) {
+    e.preventDefault();
+    if (!text.trim() || !nameConfirmed || busy) return;
+    setBusy(true);
+    const { error } = await supabase.from("chat_messages").insert({
+      webinar_id: webinarId,
+      display_name: name,
+      body: text.trim(),
+      // Record where in the video this message was sent so it can replay in sync
+      video_offset_seconds: videoTime != null ? Math.floor(videoTime) : null,
+      ...(authUserId ? { user_id: authUserId } : {}),
+    });
+    if (!error) setText("");
+    else toast.error("Message didn't send — " + error.message);
+    setBusy(false);
+  }
+
+  return (
+    <aside className="flex w-full shrink-0 flex-col border-t border-border bg-background md:w-72 md:border-t-0 md:border-l" style={{ height: "clamp(180px, 40dvh, 9999px)" } as React.CSSProperties}>
+      <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+        <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+        <span className="text-sm font-semibold">Live Chat</span>
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+        {visibleMessages.length === 0 && (
+          <p className="pt-6 text-center text-xs text-muted-foreground">
+            No messages yet — be the first!
+          </p>
+        )}
+        {visibleMessages.map((m) => {
+          const isHost = hostId && m.user_id === hostId;
+          return (
+            <div key={m.id} className="space-y-0.5">
+              <div className="flex items-baseline gap-2">
+                <span className={`text-xs font-semibold ${isHost ? "text-amber-400" : "text-primary"}`}>
+                  {m.display_name}
+                </span>
+                {isHost && (
+                  <span className="rounded bg-amber-400/20 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-400">
+                    Host
+                  </span>
+                )}
+              </div>
+              <p className="text-sm leading-snug text-foreground break-words">{m.body}</p>
+            </div>
+          );
+        })}
+        <div ref={bottomRef} />
+      </div>
+
+      <div className="border-t border-border p-3 space-y-2">
+        {!nameConfirmed ? (
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground">Enter a display name to chat:</p>
+            <div className="flex gap-2">
+              <input
+                autoFocus
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && confirmName()}
+                placeholder="Your name…"
+                className="flex-1 rounded-md border border-input bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+              />
+              <button
+                onClick={confirmName}
+                disabled={!name.trim()}
+                className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
+              >
+                Join
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <form onSubmit={send} className="flex gap-2">
+              <input
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder="Say something…"
+                disabled={busy}
+                maxLength={300}
+                className="flex-1 rounded-md border border-input bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+              />
+              <button
+                type="submit"
+                disabled={busy || !text.trim()}
+                className="rounded-md bg-primary p-2 text-primary-foreground disabled:opacity-50 hover:opacity-90 transition-opacity"
+              >
+                <Send className="h-4 w-4" />
+              </button>
+            </form>
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-muted-foreground">
+                Chatting as <span className="font-medium text-foreground">{name}</span>
+              </span>
+              <button
+                onClick={() => { setNameConfirmed(false); localStorage.removeItem("chat_display_name"); }}
+                className="text-xs text-muted-foreground hover:text-foreground"
+              >
+                Change
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </aside>
+  );
+}

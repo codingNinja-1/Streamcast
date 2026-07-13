@@ -1,0 +1,247 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { useIsAdmin } from "@/hooks/use-is-admin";
+import { StatusBadge } from "@/components/webinar-status";
+import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
+
+export const Route = createFileRoute("/_app/dashboard/admin")({
+  component: AdminPage,
+});
+
+type WebinarRow = {
+  id: string;
+  title: string;
+  status: "draft" | "scheduled" | "live" | "ended" | "canceled";
+  host_id: string;
+  is_automated: boolean | null;
+  scheduled_at: string;
+  created_at: string;
+};
+
+function AdminPage() {
+  const { isAdmin, isLoading: checkingAdmin } = useIsAdmin();
+  const qc = useQueryClient();
+  const [endingId, setEndingId] = useState<string | null>(null);
+
+  const endOccurrence = useMutation({
+    mutationFn: async (occurrenceId: string) => {
+      setEndingId(occurrenceId);
+      const { error } = await supabase.rpc("end_occurrence" as any, { _occurrence_id: occurrenceId });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Session ended.");
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+    onSettled: () => setEndingId(null),
+  });
+
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["admin-overview"],
+    enabled: isAdmin,
+    queryFn: async () => {
+      const [webinarsRes, profilesRes, registrationsRes, occurrencesRes, emailJobsRes] = await Promise.all([
+        supabase.from("webinars").select("id,title,status,host_id,is_automated,scheduled_at,created_at").order("created_at", { ascending: false }),
+        supabase.from("profiles").select("id,display_name"),
+        supabase.from("registrations").select("id,webinar_id"),
+        supabase.from("webinar_occurrences").select("id,webinar_id,starts_at,status").in("status", ["live", "scheduled"]),
+        supabase.from("email_jobs").select("id,kind,to_email,send_at,sent_at,error,attempts").order("send_at", { ascending: false }).limit(500),
+      ]);
+      if (webinarsRes.error) throw webinarsRes.error;
+      if (profilesRes.error) throw profilesRes.error;
+      if (registrationsRes.error) throw registrationsRes.error;
+      if (occurrencesRes.error) throw occurrencesRes.error;
+      if (emailJobsRes.error) throw emailJobsRes.error;
+      return {
+        webinars: (webinarsRes.data ?? []) as WebinarRow[],
+        profiles: profilesRes.data ?? [],
+        registrations: registrationsRes.data ?? [],
+        occurrences: occurrencesRes.data ?? [],
+        emailJobs: emailJobsRes.data ?? [],
+      };
+    },
+    refetchInterval: 20000,
+  });
+
+  if (checkingAdmin || (isAdmin && isLoading)) {
+    return <div className="grid min-h-[50vh] place-items-center text-muted-foreground">Loading…</div>;
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="mx-auto max-w-md p-10 text-center">
+        <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-muted-foreground" />
+        <h1 className="text-lg font-semibold">Not authorized</h1>
+        <p className="mt-1 text-sm text-muted-foreground">This page is restricted to admin accounts.</p>
+        <Link to="/dashboard" className="mt-4 inline-block text-sm text-primary underline">Back to dashboard</Link>
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="mx-auto max-w-md p-10 text-center text-destructive">
+        Failed to load admin data: {(error as Error)?.message ?? "unknown error"}
+      </div>
+    );
+  }
+
+  const { webinars, profiles, registrations, occurrences, emailJobs } = data;
+  const nameByHost = new Map(profiles.map((p) => [p.id, p.display_name]));
+  const regCountByWebinar = new Map<string, number>();
+  for (const r of registrations) regCountByWebinar.set(r.webinar_id, (regCountByWebinar.get(r.webinar_id) ?? 0) + 1);
+
+  const nextOccByWebinar = new Map<string, { id: string; starts_at: string; status: string }>();
+  for (const occ of occurrences) {
+    const existing = nextOccByWebinar.get(occ.webinar_id);
+    if (!existing || (existing.status !== "live" && occ.status === "live")) {
+      nextOccByWebinar.set(occ.webinar_id, occ);
+    }
+  }
+
+  // Count live occurrences (automated) + non-automated webinars with status="live"
+  const liveNowCount =
+    occurrences.filter((o) => o.status === "live").length +
+    webinars.filter((w) => !w.is_automated && w.status === "live").length;
+  const stalled = occurrences.filter(
+    (o) => o.status === "scheduled" && Date.now() - new Date(o.starts_at).getTime() > 2 * 60 * 1000
+  );
+
+  const pendingEmails = emailJobs.filter((j) => !j.sent_at && !j.error);
+  const failedEmails = emailJobs.filter((j) => !!j.error);
+  const sentEmails = emailJobs.filter((j) => !!j.sent_at);
+
+  return (
+    <div className="mx-auto max-w-6xl p-6 md:p-10">
+      <div className="mb-8">
+        <h1 className="text-3xl font-semibold tracking-tight">Admin</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Platform-wide view across all hosts.</p>
+      </div>
+
+      {/* Stats */}
+      <div className="mb-6 grid gap-3 grid-cols-2 md:grid-cols-4">
+        <StatCard icon={<Video className="h-3.5 w-3.5" />} label="Webinars" value={webinars.length} />
+        <StatCard icon={<Users className="h-3.5 w-3.5" />} label="Hosts" value={profiles.length} />
+        <StatCard icon={<Users className="h-3.5 w-3.5" />} label="Registrations" value={registrations.length} />
+        <StatCard icon={<Radio className="h-3.5 w-3.5" />} label="Live right now" value={liveNowCount} highlight={liveNowCount > 0} />
+      </div>
+
+      {/* Health warnings */}
+      {stalled.length > 0 && (
+        <div className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
+          <div className="flex items-center gap-2 text-sm font-medium text-amber-500">
+            <AlertTriangle className="h-4 w-4" /> {stalled.length} occurrence{stalled.length > 1 ? "s" : ""} overdue to start
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Scheduled to go live more than 2 minutes ago but still pending — check that the scheduler is running.
+          </p>
+        </div>
+      )}
+      {failedEmails.length > 0 && (
+        <div className="mb-6 rounded-xl border border-destructive/30 bg-destructive/10 p-4">
+          <div className="flex items-center gap-2 text-sm font-medium text-destructive">
+            <AlertTriangle className="h-4 w-4" /> {failedEmails.length} email{failedEmails.length > 1 ? "s" : ""} failed to send
+          </div>
+        </div>
+      )}
+
+      {/* All webinars */}
+      <h2 className="mb-3 text-lg font-semibold">All webinars</h2>
+      <div className="mb-8 overflow-hidden rounded-xl border border-border bg-card">
+        <table className="w-full text-sm">
+          <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
+            <tr>
+              <th className="p-3">Title</th>
+              <th className="p-3">Host</th>
+              <th className="p-3">Status</th>
+              <th className="p-3">Registrations</th>
+              <th className="p-3">Created</th>
+              <th className="p-3"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {webinars.map((w) => {
+              const nextOcc = w.is_automated ? nextOccByWebinar.get(w.id) : null;
+              const displayStatus = nextOcc ? (nextOcc.status === "live" ? "live" : "scheduled") : w.status;
+              const displayScheduledAt = nextOcc ? nextOcc.starts_at : w.scheduled_at;
+              return (
+                <tr key={w.id} className="border-b border-border/60 last:border-0">
+                  <td className="max-w-[240px] truncate p-3 font-medium">
+                    <Link to="/dashboard/webinars/$id" params={{ id: w.id }} className="hover:underline">{w.title}</Link>
+                  </td>
+                  <td className="p-3 text-muted-foreground">{nameByHost.get(w.host_id) ?? "—"}</td>
+                  <td className="p-3"><StatusBadge status={displayStatus} scheduledAt={displayScheduledAt} /></td>
+                  <td className="p-3">{regCountByWebinar.get(w.id) ?? 0}</td>
+                  <td className="p-3 text-muted-foreground">{new Date(w.created_at).toLocaleDateString()}</td>
+                  <td className="p-3 text-right">
+                    {nextOcc?.status === "live" && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={endingId === nextOcc.id}
+                        onClick={() => {
+                          if (confirm(`End the live session for "${w.title}"?`)) endOccurrence.mutate(nextOcc.id);
+                        }}
+                      >
+                        {endingId === nextOcc.id ? "Ending…" : "End session"}
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+            {webinars.length === 0 && (
+              <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">No webinars yet.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Email delivery health */}
+      <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><Mail className="h-4 w-4" /> Email delivery</h2>
+      <div className="mb-6 grid gap-3 grid-cols-3">
+        <StatCard label="Pending" value={pendingEmails.length} />
+        <StatCard label="Sent" value={sentEmails.length} />
+        <StatCard label="Failed" value={failedEmails.length} highlight={failedEmails.length > 0} danger />
+      </div>
+      {failedEmails.length > 0 && (
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
+          <table className="w-full text-sm">
+            <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
+              <tr>
+                <th className="p-3">Kind</th>
+                <th className="p-3">To</th>
+                <th className="p-3">Attempts</th>
+                <th className="p-3">Error</th>
+              </tr>
+            </thead>
+            <tbody>
+              {failedEmails.slice(0, 20).map((j) => (
+                <tr key={j.id} className="border-b border-border/60 last:border-0">
+                  <td className="p-3">{j.kind}</td>
+                  <td className="p-3 text-muted-foreground">{j.to_email}</td>
+                  <td className="p-3">{j.attempts}</td>
+                  <td className="max-w-[320px] truncate p-3 text-destructive" title={j.error ?? ""}>{j.error}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StatCard({ icon, label, value, highlight, danger }: { icon?: React.ReactNode; label: string; value: number; highlight?: boolean; danger?: boolean }) {
+  return (
+    <div className="rounded-xl border border-border bg-card p-4 shadow-card">
+      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">{icon}{label}</div>
+      <div className={`mt-1.5 text-2xl font-semibold ${highlight ? (danger ? "text-destructive" : "text-emerald-400") : ""}`}>{value}</div>
+    </div>
+  );
+}

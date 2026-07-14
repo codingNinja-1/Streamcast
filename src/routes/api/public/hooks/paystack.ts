@@ -1,0 +1,132 @@
+import { createFileRoute } from "@tanstack/react-router";
+import crypto from "node:crypto";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+
+type PaystackEvent = {
+  event: string;
+  data: {
+    reference?: string;
+    metadata?: { user_id?: string };
+    plan?: string | { plan_code?: string } | null;
+    subscription_code?: string;
+    email_token?: string;
+    next_payment_date?: string;
+    customer?: { email?: string; customer_code?: string };
+    subscription?: { subscription_code?: string };
+  };
+};
+
+async function resolveUserId(evt: PaystackEvent): Promise<string | null> {
+  const metaUserId = evt.data.metadata?.user_id;
+  if (metaUserId) return metaUserId;
+
+  const customerCode = evt.data.customer?.customer_code;
+  if (customerCode) {
+    const { data } = await supabaseAdmin
+      .from("subscriptions" as any)
+      .select("user_id")
+      .eq("paystack_customer_code", customerCode)
+      .maybeSingle();
+    const row = data as { user_id: string } | null;
+    if (row?.user_id) return row.user_id;
+  }
+
+  const email = evt.data.customer?.email;
+  if (email) {
+    const { data } = await supabaseAdmin.rpc("get_user_id_by_email" as any, { _email: email });
+    if (data) return data as string;
+  }
+  return null;
+}
+
+async function upsertForUser(userId: string, patch: Record<string, unknown>) {
+  const { data: existing } = await supabaseAdmin
+    .from("subscriptions" as any)
+    .select("id")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (existing) {
+    await supabaseAdmin.from("subscriptions" as any).update(patch).eq("user_id", userId);
+  } else {
+    await supabaseAdmin.from("subscriptions" as any).insert({ user_id: userId, ...patch });
+  }
+}
+
+async function routeEvent(evt: PaystackEvent) {
+  const userId = await resolveUserId(evt);
+  if (!userId) return; // nothing we can attribute this to — drop it
+
+  switch (evt.event) {
+    case "charge.success": {
+      // Only relevant if this charge is tied to a subscription plan.
+      if (!evt.data.plan) return;
+      await upsertForUser(userId, {
+        status: "active",
+        paystack_customer_code: evt.data.customer?.customer_code ?? null,
+        last_transaction_reference: evt.data.reference ?? null,
+      });
+      return;
+    }
+    case "subscription.create": {
+      const planCode = typeof evt.data.plan === "string" ? evt.data.plan : evt.data.plan?.plan_code ?? null;
+      await upsertForUser(userId, {
+        status: "active",
+        paystack_customer_code: evt.data.customer?.customer_code ?? null,
+        paystack_subscription_code: evt.data.subscription_code ?? null,
+        paystack_email_token: evt.data.email_token ?? null,
+        paystack_plan_code: planCode,
+        current_period_end: evt.data.next_payment_date ?? null,
+        cancel_at_period_end: false,
+      });
+      return;
+    }
+    case "invoice.payment_failed": {
+      await upsertForUser(userId, { status: "attention" });
+      return;
+    }
+    case "subscription.disable":
+    case "subscription.not_renew": {
+      await upsertForUser(userId, { status: "non_renewing", cancel_at_period_end: true });
+      return;
+    }
+    default:
+      return;
+  }
+}
+
+async function handlePaystackWebhook(request: Request) {
+  const rawBody = await request.text();
+  const signature = request.headers.get("x-paystack-signature");
+  const secret = process.env.PAYSTACK_SECRET_KEY;
+  if (!secret) return new Response("Not configured", { status: 500 });
+
+  const expected = crypto.createHmac("sha512", secret).update(rawBody).digest("hex");
+  if (!signature || signature !== expected) {
+    return new Response("Invalid signature", { status: 401 });
+  }
+
+  let event: PaystackEvent;
+  try {
+    event = JSON.parse(rawBody);
+  } catch {
+    return new Response("Bad payload", { status: 400 });
+  }
+
+  try {
+    await routeEvent(event);
+  } catch (err) {
+    console.error("[paystack webhook]", err);
+  }
+  // Always 200 once the signature is verified — Paystack retries on non-2xx,
+  // and a processing error on our side shouldn't trigger a retry storm.
+  return new Response("OK", { status: 200 });
+}
+
+export const Route = createFileRoute("/api/public/hooks/paystack")({
+  server: {
+    handlers: {
+      POST: ({ request }) => handlePaystackWebhook(request),
+    },
+  },
+});

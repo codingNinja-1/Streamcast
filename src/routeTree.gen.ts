@@ -18,9 +18,11 @@ import { Route as WSlugLiveRouteImport } from './routes/w.$slug.live'
 import { Route as WSlugEmbedRouteImport } from './routes/w.$slug.embed'
 import { Route as AppDashboardNewRouteImport } from './routes/_app.dashboard.new'
 import { Route as AppDashboardEmailsRouteImport } from './routes/_app.dashboard.emails'
+import { Route as AppDashboardBillingRouteImport } from './routes/_app.dashboard.billing'
 import { Route as AppDashboardAdminRouteImport } from './routes/_app.dashboard.admin'
 import { Route as ApiPublicHooksTickRouteImport } from './routes/api/public/hooks/tick'
 import { Route as ApiPublicHooksSchedulerRouteImport } from './routes/api/public/hooks/scheduler'
+import { Route as ApiPublicHooksPaystackRouteImport } from './routes/api/public/hooks/paystack'
 import { Route as ApiPublicHooksEmailDispatcherRouteImport } from './routes/api/public/hooks/email-dispatcher'
 import { Route as AppDashboardWebinarsIdRouteImport } from './routes/_app.dashboard.webinars.$id'
 import { Route as AppDashboardWebinarsIdLiveRouteImport } from './routes/_app.dashboard.webinars.$id.live'
@@ -70,6 +72,11 @@ const AppDashboardEmailsRoute = AppDashboardEmailsRouteImport.update({
   path: '/dashboard/emails',
   getParentRoute: () => AppRoute,
 } as any)
+const AppDashboardBillingRoute = AppDashboardBillingRouteImport.update({
+  id: '/dashboard/billing',
+  path: '/dashboard/billing',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppDashboardAdminRoute = AppDashboardAdminRouteImport.update({
   id: '/dashboard/admin',
   path: '/dashboard/admin',
@@ -83,6 +90,11 @@ const ApiPublicHooksTickRoute = ApiPublicHooksTickRouteImport.update({
 const ApiPublicHooksSchedulerRoute = ApiPublicHooksSchedulerRouteImport.update({
   id: '/api/public/hooks/scheduler',
   path: '/api/public/hooks/scheduler',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicHooksPaystackRoute = ApiPublicHooksPaystackRouteImport.update({
+  id: '/api/public/hooks/paystack',
+  path: '/api/public/hooks/paystack',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicHooksEmailDispatcherRoute =
@@ -114,6 +126,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/w/$slug': typeof WSlugRouteWithChildren
   '/dashboard/admin': typeof AppDashboardAdminRoute
+  '/dashboard/billing': typeof AppDashboardBillingRoute
   '/dashboard/emails': typeof AppDashboardEmailsRoute
   '/dashboard/new': typeof AppDashboardNewRoute
   '/w/$slug/embed': typeof WSlugEmbedRoute
@@ -121,6 +134,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/': typeof AppDashboardIndexRoute
   '/dashboard/webinars/$id': typeof AppDashboardWebinarsIdRouteWithChildren
   '/api/public/hooks/email-dispatcher': typeof ApiPublicHooksEmailDispatcherRoute
+  '/api/public/hooks/paystack': typeof ApiPublicHooksPaystackRoute
   '/api/public/hooks/scheduler': typeof ApiPublicHooksSchedulerRoute
   '/api/public/hooks/tick': typeof ApiPublicHooksTickRoute
   '/dashboard/webinars/$id/edit': typeof AppDashboardWebinarsIdEditRoute
@@ -131,6 +145,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/w/$slug': typeof WSlugRouteWithChildren
   '/dashboard/admin': typeof AppDashboardAdminRoute
+  '/dashboard/billing': typeof AppDashboardBillingRoute
   '/dashboard/emails': typeof AppDashboardEmailsRoute
   '/dashboard/new': typeof AppDashboardNewRoute
   '/w/$slug/embed': typeof WSlugEmbedRoute
@@ -138,6 +153,7 @@ export interface FileRoutesByTo {
   '/dashboard': typeof AppDashboardIndexRoute
   '/dashboard/webinars/$id': typeof AppDashboardWebinarsIdRouteWithChildren
   '/api/public/hooks/email-dispatcher': typeof ApiPublicHooksEmailDispatcherRoute
+  '/api/public/hooks/paystack': typeof ApiPublicHooksPaystackRoute
   '/api/public/hooks/scheduler': typeof ApiPublicHooksSchedulerRoute
   '/api/public/hooks/tick': typeof ApiPublicHooksTickRoute
   '/dashboard/webinars/$id/edit': typeof AppDashboardWebinarsIdEditRoute
@@ -150,6 +166,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/w/$slug': typeof WSlugRouteWithChildren
   '/_app/dashboard/admin': typeof AppDashboardAdminRoute
+  '/_app/dashboard/billing': typeof AppDashboardBillingRoute
   '/_app/dashboard/emails': typeof AppDashboardEmailsRoute
   '/_app/dashboard/new': typeof AppDashboardNewRoute
   '/w/$slug/embed': typeof WSlugEmbedRoute
@@ -157,6 +174,7 @@ export interface FileRoutesById {
   '/_app/dashboard/': typeof AppDashboardIndexRoute
   '/_app/dashboard/webinars/$id': typeof AppDashboardWebinarsIdRouteWithChildren
   '/api/public/hooks/email-dispatcher': typeof ApiPublicHooksEmailDispatcherRoute
+  '/api/public/hooks/paystack': typeof ApiPublicHooksPaystackRoute
   '/api/public/hooks/scheduler': typeof ApiPublicHooksSchedulerRoute
   '/api/public/hooks/tick': typeof ApiPublicHooksTickRoute
   '/_app/dashboard/webinars/$id/edit': typeof AppDashboardWebinarsIdEditRoute
@@ -169,6 +187,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/w/$slug'
     | '/dashboard/admin'
+    | '/dashboard/billing'
     | '/dashboard/emails'
     | '/dashboard/new'
     | '/w/$slug/embed'
@@ -176,6 +195,7 @@ export interface FileRouteTypes {
     | '/dashboard/'
     | '/dashboard/webinars/$id'
     | '/api/public/hooks/email-dispatcher'
+    | '/api/public/hooks/paystack'
     | '/api/public/hooks/scheduler'
     | '/api/public/hooks/tick'
     | '/dashboard/webinars/$id/edit'
@@ -186,6 +206,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/w/$slug'
     | '/dashboard/admin'
+    | '/dashboard/billing'
     | '/dashboard/emails'
     | '/dashboard/new'
     | '/w/$slug/embed'
@@ -193,6 +214,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/dashboard/webinars/$id'
     | '/api/public/hooks/email-dispatcher'
+    | '/api/public/hooks/paystack'
     | '/api/public/hooks/scheduler'
     | '/api/public/hooks/tick'
     | '/dashboard/webinars/$id/edit'
@@ -204,6 +226,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/w/$slug'
     | '/_app/dashboard/admin'
+    | '/_app/dashboard/billing'
     | '/_app/dashboard/emails'
     | '/_app/dashboard/new'
     | '/w/$slug/embed'
@@ -211,6 +234,7 @@ export interface FileRouteTypes {
     | '/_app/dashboard/'
     | '/_app/dashboard/webinars/$id'
     | '/api/public/hooks/email-dispatcher'
+    | '/api/public/hooks/paystack'
     | '/api/public/hooks/scheduler'
     | '/api/public/hooks/tick'
     | '/_app/dashboard/webinars/$id/edit'
@@ -223,6 +247,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   WSlugRoute: typeof WSlugRouteWithChildren
   ApiPublicHooksEmailDispatcherRoute: typeof ApiPublicHooksEmailDispatcherRoute
+  ApiPublicHooksPaystackRoute: typeof ApiPublicHooksPaystackRoute
   ApiPublicHooksSchedulerRoute: typeof ApiPublicHooksSchedulerRoute
   ApiPublicHooksTickRoute: typeof ApiPublicHooksTickRoute
 }
@@ -292,6 +317,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDashboardEmailsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/dashboard/billing': {
+      id: '/_app/dashboard/billing'
+      path: '/dashboard/billing'
+      fullPath: '/dashboard/billing'
+      preLoaderRoute: typeof AppDashboardBillingRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/dashboard/admin': {
       id: '/_app/dashboard/admin'
       path: '/dashboard/admin'
@@ -311,6 +343,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/hooks/scheduler'
       fullPath: '/api/public/hooks/scheduler'
       preLoaderRoute: typeof ApiPublicHooksSchedulerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/hooks/paystack': {
+      id: '/api/public/hooks/paystack'
+      path: '/api/public/hooks/paystack'
+      fullPath: '/api/public/hooks/paystack'
+      preLoaderRoute: typeof ApiPublicHooksPaystackRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/hooks/email-dispatcher': {
@@ -362,6 +401,7 @@ const AppDashboardWebinarsIdRouteWithChildren =
 
 interface AppRouteChildren {
   AppDashboardAdminRoute: typeof AppDashboardAdminRoute
+  AppDashboardBillingRoute: typeof AppDashboardBillingRoute
   AppDashboardEmailsRoute: typeof AppDashboardEmailsRoute
   AppDashboardNewRoute: typeof AppDashboardNewRoute
   AppDashboardIndexRoute: typeof AppDashboardIndexRoute
@@ -370,6 +410,7 @@ interface AppRouteChildren {
 
 const AppRouteChildren: AppRouteChildren = {
   AppDashboardAdminRoute: AppDashboardAdminRoute,
+  AppDashboardBillingRoute: AppDashboardBillingRoute,
   AppDashboardEmailsRoute: AppDashboardEmailsRoute,
   AppDashboardNewRoute: AppDashboardNewRoute,
   AppDashboardIndexRoute: AppDashboardIndexRoute,
@@ -396,6 +437,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   WSlugRoute: WSlugRouteWithChildren,
   ApiPublicHooksEmailDispatcherRoute: ApiPublicHooksEmailDispatcherRoute,
+  ApiPublicHooksPaystackRoute: ApiPublicHooksPaystackRoute,
   ApiPublicHooksSchedulerRoute: ApiPublicHooksSchedulerRoute,
   ApiPublicHooksTickRoute: ApiPublicHooksTickRoute,
 }

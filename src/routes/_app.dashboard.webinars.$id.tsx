@@ -1,7 +1,7 @@
 import { createFileRoute, Link, Outlet, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ExternalLink, Copy, Trash2, Users, Radio, Youtube, Save, Pencil, CreditCard, Upload, CheckCircle2, Film, Code2, Sparkles, MessageSquare, Trash, FileText, X } from "lucide-react";
+import { ArrowLeft, ExternalLink, Copy, Trash2, Users, Radio, Youtube, Save, Pencil, CreditCard, Upload, CheckCircle2, Film, Code2, Sparkles, MessageSquare, Trash, FileText, X, Lock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { parseYouTubeId } from "@/lib/youtube";
 import { createMuxUpload, getMuxUploadStatus, deleteMuxAsset, getMuxTranscript, type TranscriptCue } from "@/lib/mux.functions";
 import { getRecordings, promoteRecordingToReplay, finalizeRecording } from "@/lib/recording.functions";
 import { generateAiChat, extractScriptText, type GeneratedMessage } from "@/lib/ai-chat.functions";
+import { useUserPlan } from "@/hooks/use-user-plan";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_app/dashboard/webinars/$id")({
@@ -149,6 +150,7 @@ function RecordingsSection({ webinarId }: { webinarId: string }) {
 }
 
 function AiChatSection({ webinarId, title, durationMin, muxAssetId }: { webinarId: string; title: string; durationMin: number; muxAssetId: string | null }) {
+  const { isPro, isLoading: planLoading } = useUserPlan();
   const generate = useServerFn(generateAiChat);
   const extract = useServerFn(extractScriptText);
   const fetchTranscript = useServerFn(getMuxTranscript);
@@ -225,13 +227,17 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId }: { webinarI
   }
 
   async function handleGenerate() {
+    if (!isPro) return toast.error("AI replay chat is a Pro feature. Upgrade to unlock it.");
     if (!transcriptCues && !script.trim()) return toast.error("Add your video script first.");
     setBusy(true);
     try {
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) throw new Error("Not signed in");
       const msgs = await generate({
         data: transcriptCues
-          ? { transcriptCues, durationMinutes: durationMin, webinarTitle: title }
-          : { script, durationMinutes: durationMin, webinarTitle: title },
+          ? { webinarId, accessToken, transcriptCues, durationMinutes: durationMin, webinarTitle: title }
+          : { webinarId, accessToken, script, durationMinutes: durationMin, webinarTitle: title },
       });
       setPreview(msgs);
       toast.success(`${msgs.length} messages generated — review and save.`);
@@ -288,7 +294,22 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId }: { webinarI
         they appear in replay sessions exactly when the relevant moment plays.
       </p>
 
+      {!planLoading && !isPro && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
+          <div className="flex items-center gap-2 text-sm">
+            <Lock className="h-4 w-4 text-primary" />
+            <span>AI Simulated Chat generation is a <span className="font-medium">Pro</span> feature.</span>
+          </div>
+          <Link to="/dashboard/billing">
+            <Button size="sm" className="bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">
+              Upgrade to Pro
+            </Button>
+          </Link>
+        </div>
+      )}
+
       <div className="mt-4 space-y-3">
+        <div className={!planLoading && !isPro ? "space-y-3 pointer-events-none opacity-40" : "space-y-3"}>
         {muxAssetId && !transcriptCues && (
           <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2">
             <Button variant="outline" size="sm" onClick={handleUseTranscript} disabled={checkingTranscript}>
@@ -367,14 +388,15 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId }: { webinarI
           Longer videos take longer to generate since each segment gets its own AI pass.
         </p>
         <div className="flex flex-wrap items-end gap-3">
-          <Button onClick={handleGenerate} disabled={busy || (!transcriptCues && !script.trim())} className="bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">
+          <Button onClick={handleGenerate} disabled={busy || !isPro || (!transcriptCues && !script.trim())} className="bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">
             <Sparkles className="mr-1.5 h-4 w-4" />
             {busy ? "Generating…" : "Generate chat"}
           </Button>
-          <Button variant="ghost" size="sm" onClick={handleClearAll} className="text-destructive hover:text-destructive">
-            <Trash className="mr-1.5 h-3.5 w-3.5" /> Clear all AI chat
-          </Button>
         </div>
+        </div>
+        <Button variant="ghost" size="sm" onClick={handleClearAll} className="text-destructive hover:text-destructive">
+          <Trash className="mr-1.5 h-3.5 w-3.5" /> Clear all AI chat
+        </Button>
       </div>
 
       {preview.length > 0 && (

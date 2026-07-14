@@ -1,5 +1,32 @@
 import { createServerFn } from "@tanstack/react-start";
+import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import type { Database } from "@/integrations/supabase/types";
+
+async function assertHostAndPlan(webinarId: string, accessToken: string) {
+  const supabase = createClient<Database>(
+    process.env.SUPABASE_URL!,
+    process.env.SUPABASE_PUBLISHABLE_KEY!,
+    { global: { headers: { Authorization: `Bearer ${accessToken}` } }, auth: { persistSession: false, autoRefreshToken: false } },
+  );
+  const { data: claims, error } = await supabase.auth.getClaims(accessToken);
+  if (error || !claims?.claims?.sub) throw new Error("Unauthorized");
+  const userId = claims.claims.sub;
+
+  const { data: w } = await supabaseAdmin
+    .from("webinars")
+    .select("id,host_id")
+    .eq("id", webinarId)
+    .single();
+  if (!w) throw new Error("Webinar not found");
+  if (w.host_id !== userId) throw new Error("Not the host");
+
+  const { data: plan } = await supabaseAdmin.rpc("get_user_plan" as any, { _user_id: userId });
+  if (plan !== "pro") throw new Error("AI replay chat is a Pro feature. Upgrade to unlock it.");
+
+  return w;
+}
 
 export const extractScriptText = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) =>
@@ -148,6 +175,8 @@ Respond with ONLY a valid JSON array, no markdown, no explanation:
 export const generateAiChat = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) =>
     z.object({
+      webinarId: z.string().uuid(),
+      accessToken: z.string().min(1),
       script: z.string().optional(),
       transcriptCues: z.array(TranscriptCueSchema).optional(),
       durationMinutes: z.number().min(1).max(240),
@@ -157,6 +186,8 @@ export const generateAiChat = createServerFn({ method: "POST" })
     }).parse(data)
   )
   .handler(async ({ data }) => {
+    await assertHostAndPlan(data.webinarId, data.accessToken);
+
     const durationSeconds = data.durationMinutes * 60;
     const from = EDGE_BUFFER_SECONDS;
     const to = durationSeconds - EDGE_BUFFER_SECONDS;

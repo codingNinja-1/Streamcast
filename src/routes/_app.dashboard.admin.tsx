@@ -1,12 +1,20 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle } from "lucide-react";
+import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { useServerFn } from "@tanstack/react-start";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { StatusBadge } from "@/components/webinar-status";
 import { Button } from "@/components/ui/button";
+import { getBillingOverview } from "@/lib/admin-billing.functions";
 import { toast } from "sonner";
+
+const PRO_PRICE_NAIRA = 20000;
+
+function naira(kobo: number) {
+  return `₦${(kobo / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+}
 
 export const Route = createFileRoute("/_app/dashboard/admin")({
   component: AdminPage,
@@ -22,10 +30,43 @@ type WebinarRow = {
   created_at: string;
 };
 
+type SubscriptionAdminRow = {
+  user_id: string;
+  status: "active" | "non_renewing" | "attention" | "cancelled" | "expired";
+  current_period_end: string | null;
+  created_at: string;
+};
+
 function AdminPage() {
   const { isAdmin, isLoading: checkingAdmin } = useIsAdmin();
   const qc = useQueryClient();
   const [endingId, setEndingId] = useState<string | null>(null);
+  const fetchBilling = useServerFn(getBillingOverview);
+
+  const { data: subscriptions } = useQuery({
+    queryKey: ["admin-subscriptions"],
+    enabled: isAdmin,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("subscriptions" as any)
+        .select("user_id,status,current_period_end,created_at");
+      if (error) throw error;
+      return (data ?? []) as unknown as SubscriptionAdminRow[];
+    },
+    refetchInterval: 60000,
+  });
+
+  const { data: billing, error: billingError } = useQuery({
+    queryKey: ["admin-billing"],
+    enabled: isAdmin,
+    queryFn: async () => {
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) throw new Error("Not signed in");
+      return fetchBilling({ data: { accessToken } });
+    },
+    refetchInterval: 60000,
+  });
 
   const endOccurrence = useMutation({
     mutationFn: async (occurrenceId: string) => {
@@ -150,6 +191,69 @@ function AdminPage() {
         </div>
       )}
 
+      {/* Revenue */}
+      <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><Banknote className="h-4 w-4" /> Revenue</h2>
+      <div className="mb-6 grid gap-3 grid-cols-2 md:grid-cols-4">
+        <StatCard
+          label="Total collected"
+          value={billing ? naira(billing.totalVolumeKobo) : "—"}
+        />
+        <StatCard
+          label="MRR"
+          value={`₦${(((subscriptions ?? []).filter((s) => s.status === "active").length) * PRO_PRICE_NAIRA).toLocaleString()}`}
+        />
+        <StatCard
+          label="Pro subscribers"
+          value={(subscriptions ?? []).filter((s) => s.status === "active" || s.status === "non_renewing").length}
+        />
+        <StatCard
+          label="Payment issues"
+          value={(subscriptions ?? []).filter((s) => s.status === "attention").length}
+          highlight={(subscriptions ?? []).some((s) => s.status === "attention")}
+          danger
+        />
+      </div>
+      {billingError && (
+        <div className="mb-6 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+          Could not load Paystack data: {(billingError as Error).message}
+        </div>
+      )}
+      {billing && billing.transactions.length > 0 && (
+        <div className="mb-8 overflow-hidden rounded-xl border border-border bg-card">
+          <div className="border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium uppercase text-muted-foreground">
+            Recent transactions
+          </div>
+          <table className="w-full text-sm">
+            <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
+              <tr>
+                <th className="p-3">Customer</th>
+                <th className="p-3">Amount</th>
+                <th className="p-3">Status</th>
+                <th className="p-3">Channel</th>
+                <th className="p-3">Date</th>
+                <th className="p-3">Reference</th>
+              </tr>
+            </thead>
+            <tbody>
+              {billing.transactions.map((t) => (
+                <tr key={t.reference} className="border-b border-border/60 last:border-0">
+                  <td className="max-w-[200px] truncate p-3">{t.customerEmail ?? "—"}</td>
+                  <td className="p-3 font-medium">{naira(t.amountKobo)}</td>
+                  <td className="p-3">
+                    <span className={t.status === "success" ? "text-emerald-400" : t.status === "failed" ? "text-destructive" : "text-muted-foreground"}>
+                      {t.status}
+                    </span>
+                  </td>
+                  <td className="p-3 text-muted-foreground">{t.channel ?? "—"}</td>
+                  <td className="p-3 text-muted-foreground">{t.paidAt ? new Date(t.paidAt).toLocaleString() : "—"}</td>
+                  <td className="p-3 font-mono text-xs text-muted-foreground">{t.reference}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {/* All webinars */}
       <h2 className="mb-3 text-lg font-semibold">All webinars</h2>
       <div className="mb-8 overflow-hidden rounded-xl border border-border bg-card">
@@ -237,7 +341,7 @@ function AdminPage() {
   );
 }
 
-function StatCard({ icon, label, value, highlight, danger }: { icon?: React.ReactNode; label: string; value: number; highlight?: boolean; danger?: boolean }) {
+function StatCard({ icon, label, value, highlight, danger }: { icon?: React.ReactNode; label: string; value: number | string; highlight?: boolean; danger?: boolean }) {
   return (
     <div className="rounded-xl border border-border bg-card p-4 shadow-card">
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">{icon}{label}</div>

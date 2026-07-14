@@ -29,8 +29,26 @@ export type BillingTransaction = {
   channel: string | null;
 };
 
-// Live revenue data from Paystack for the admin dashboard. Amounts are in
-// kobo (divide by 100 for naira) — same unit Paystack uses everywhere.
+type PaystackTx = {
+  reference: string;
+  amount: number;
+  currency: string;
+  status: string;
+  paid_at: string | null;
+  channel: string | null;
+  customer?: { email?: string };
+  plan?: string | { plan_code?: string } | null;
+};
+
+function txPlanCode(t: PaystackTx): string | null {
+  if (!t.plan) return null;
+  return typeof t.plan === "string" ? t.plan : t.plan.plan_code ?? null;
+}
+
+// Live revenue data from Paystack for the admin dashboard, restricted to
+// transactions on THIS app's plan — the Paystack account may hold unrelated
+// transactions (other projects, test data), so account-wide totals would lie.
+// Amounts are in kobo (divide by 100 for naira), same unit Paystack uses.
 export const getBillingOverview = createServerFn({ method: "POST" })
   .inputValidator(z.object({ accessToken: z.string().min(1) }).parse)
   .handler(async ({ data }) => {
@@ -38,31 +56,25 @@ export const getBillingOverview = createServerFn({ method: "POST" })
 
     const secret = process.env.PAYSTACK_SECRET_KEY;
     if (!secret) throw new Error("Paystack is not configured");
+    const planCode = process.env.PAYSTACK_PLAN_CODE;
+    if (!planCode) throw new Error("Paystack plan is not configured");
     const headers = { Authorization: `Bearer ${secret}` };
 
-    const [totalsRes, txRes] = await Promise.all([
-      fetch("https://api.paystack.co/transaction/totals", { headers }),
-      fetch("https://api.paystack.co/transaction?perPage=15", { headers }),
-    ]);
+    // Paginate through recent transactions (up to 500) and keep only this
+    // app's plan. Low-volume-friendly; revisit if transaction count grows.
+    const planTxs: PaystackTx[] = [];
+    for (let page = 1; page <= 5; page++) {
+      const res = await fetch(`https://api.paystack.co/transaction?perPage=100&page=${page}`, { headers });
+      const json = (await res.json()) as { status: boolean; data?: PaystackTx[] };
+      const rows = json.data ?? [];
+      planTxs.push(...rows.filter((t) => txPlanCode(t) === planCode));
+      if (rows.length < 100) break;
+    }
 
-    const totalsJson = (await totalsRes.json()) as {
-      status: boolean;
-      data?: { total_transactions: number; total_volume: number; pending_transfers?: number };
-    };
-    const txJson = (await txRes.json()) as {
-      status: boolean;
-      data?: {
-        reference: string;
-        amount: number;
-        currency: string;
-        status: string;
-        paid_at: string | null;
-        channel: string | null;
-        customer?: { email?: string };
-      }[];
-    };
+    const successful = planTxs.filter((t) => t.status === "success");
+    const totalVolumeKobo = successful.reduce((sum, t) => sum + t.amount, 0);
 
-    const transactions: BillingTransaction[] = (txJson.data ?? []).map((t) => ({
+    const transactions: BillingTransaction[] = planTxs.slice(0, 15).map((t) => ({
       reference: t.reference,
       amountKobo: t.amount,
       currency: t.currency,
@@ -73,8 +85,8 @@ export const getBillingOverview = createServerFn({ method: "POST" })
     }));
 
     return {
-      totalTransactions: totalsJson.data?.total_transactions ?? 0,
-      totalVolumeKobo: totalsJson.data?.total_volume ?? 0,
+      totalTransactions: successful.length,
+      totalVolumeKobo,
       transactions,
     };
   });

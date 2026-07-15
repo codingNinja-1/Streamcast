@@ -149,7 +149,7 @@ function EditWebinar() {
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="desc">Description</Label>
-          <Textarea id="desc" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
+          <Textarea id="desc" rows={4} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} />
         </div>
 
         <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 p-4">

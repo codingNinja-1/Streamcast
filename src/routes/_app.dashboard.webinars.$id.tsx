@@ -741,6 +741,18 @@ function WebinarDetail() {
             <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete
           </Button>
           <ShareButton url={publicUrl} title={webinar.title} text={`Join my webinar: ${webinar.title}`} />
+          {((webinar as any)?.mux_playback_id || (webinar as any)?.youtube_url) && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={async () => {
+                await navigator.clipboard.writeText(`${window.location.origin}/w/${webinar.slug}/replay`);
+                toast.success("Replay link copied — registrants get their personal link by email");
+              }}
+            >
+              <Film className="mr-1 h-3.5 w-3.5" /> Copy replay link
+            </Button>
+          )}
           {(webinar as any)?.is_automated && nextOccurrence?.status === "live" && (
             <Button
               variant="outline"

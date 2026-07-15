@@ -39,13 +39,25 @@ async function sendOne(job: EmailJob, origin: string, templates: Record<string, 
 
   const supabase = supabaseAdmin;
   // Lookup webinar + occurrence for context
-  const { data: webinar } = job.webinar_id
+  // Cast: mux_playback_id/youtube_url are missing from the stale generated types
+  // (same precedent as other newly-added columns in this codebase).
+  const webinarRes = job.webinar_id
     ? await supabase
         .from("webinars")
-        .select("id,title,slug,duration_min,timezone,scheduled_at")
+        .select("id,title,slug,duration_min,timezone,scheduled_at,mux_playback_id,youtube_url" as "id")
         .eq("id", job.webinar_id)
         .maybeSingle()
     : { data: null };
+  const webinar = webinarRes.data as unknown as {
+    id: string;
+    title: string;
+    slug: string;
+    duration_min: number;
+    timezone: string | null;
+    scheduled_at: string | null;
+    mux_playback_id: string | null;
+    youtube_url: string | null;
+  } | null;
   if (!webinar) return { ok: false, error: "webinar not found" };
 
   let whenIso: string | null = webinar.scheduled_at ?? null;
@@ -71,6 +83,12 @@ async function sendOne(job: EmailJob, origin: string, templates: Record<string, 
   const tz = webinar.timezone || "UTC";
   const whenStr = whenIso ? formatDate(whenIso, tz) : "";
   const template = templates[job.kind] ?? { subject: `Update about {{webinar_title}}`, body: `Update about {{webinar_title}}.` };
+
+  // The follow-up (sent when a session ends) links to the replay page instead
+  // of the now-dead live room, provided the webinar has a video to replay.
+  const hasReplayVideo = !!(webinar.mux_playback_id || webinar.youtube_url);
+  const isReplayEmail = job.kind === "follow_up" && hasReplayVideo;
+
   const { subject, html } = renderTemplateEmail({
     template,
     toName: job.to_name,
@@ -79,9 +97,13 @@ async function sendOne(job: EmailJob, origin: string, templates: Record<string, 
       when: whenStr,
       duration_min: String(webinar.duration_min),
     },
-    joinUrl: joinToken ? `${origin}/w/${webinar.slug}/live?t=${joinToken}` : null,
+    joinUrl: joinToken
+      ? isReplayEmail
+        ? `${origin}/w/${webinar.slug}/replay?t=${joinToken}`
+        : `${origin}/w/${webinar.slug}/live?t=${joinToken}`
+      : null,
     registrationUrl: `${origin}/w/${webinar.slug}`,
-    ctaLabel: job.kind === "live_now" ? "Join now" : "Open webinar room",
+    ctaLabel: isReplayEmail ? "Watch the replay" : job.kind === "live_now" ? "Join now" : "Open webinar room",
   });
 
   // Always store the rendered preview so it can be inspected from the dashboard.

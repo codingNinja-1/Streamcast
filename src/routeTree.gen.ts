@@ -14,6 +14,7 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as WSlugRouteImport } from './routes/w.$slug'
 import { Route as AppDashboardIndexRouteImport } from './routes/_app.dashboard.index'
+import { Route as WSlugReplayRouteImport } from './routes/w.$slug.replay'
 import { Route as WSlugLiveRouteImport } from './routes/w.$slug.live'
 import { Route as WSlugEmbedRouteImport } from './routes/w.$slug.embed'
 import { Route as AppDashboardNewRouteImport } from './routes/_app.dashboard.new'
@@ -51,6 +52,11 @@ const AppDashboardIndexRoute = AppDashboardIndexRouteImport.update({
   id: '/dashboard/',
   path: '/dashboard/',
   getParentRoute: () => AppRoute,
+} as any)
+const WSlugReplayRoute = WSlugReplayRouteImport.update({
+  id: '/replay',
+  path: '/replay',
+  getParentRoute: () => WSlugRoute,
 } as any)
 const WSlugLiveRoute = WSlugLiveRouteImport.update({
   id: '/live',
@@ -131,6 +137,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/new': typeof AppDashboardNewRoute
   '/w/$slug/embed': typeof WSlugEmbedRoute
   '/w/$slug/live': typeof WSlugLiveRoute
+  '/w/$slug/replay': typeof WSlugReplayRoute
   '/dashboard/': typeof AppDashboardIndexRoute
   '/dashboard/webinars/$id': typeof AppDashboardWebinarsIdRouteWithChildren
   '/api/public/hooks/email-dispatcher': typeof ApiPublicHooksEmailDispatcherRoute
@@ -150,6 +157,7 @@ export interface FileRoutesByTo {
   '/dashboard/new': typeof AppDashboardNewRoute
   '/w/$slug/embed': typeof WSlugEmbedRoute
   '/w/$slug/live': typeof WSlugLiveRoute
+  '/w/$slug/replay': typeof WSlugReplayRoute
   '/dashboard': typeof AppDashboardIndexRoute
   '/dashboard/webinars/$id': typeof AppDashboardWebinarsIdRouteWithChildren
   '/api/public/hooks/email-dispatcher': typeof ApiPublicHooksEmailDispatcherRoute
@@ -171,6 +179,7 @@ export interface FileRoutesById {
   '/_app/dashboard/new': typeof AppDashboardNewRoute
   '/w/$slug/embed': typeof WSlugEmbedRoute
   '/w/$slug/live': typeof WSlugLiveRoute
+  '/w/$slug/replay': typeof WSlugReplayRoute
   '/_app/dashboard/': typeof AppDashboardIndexRoute
   '/_app/dashboard/webinars/$id': typeof AppDashboardWebinarsIdRouteWithChildren
   '/api/public/hooks/email-dispatcher': typeof ApiPublicHooksEmailDispatcherRoute
@@ -192,6 +201,7 @@ export interface FileRouteTypes {
     | '/dashboard/new'
     | '/w/$slug/embed'
     | '/w/$slug/live'
+    | '/w/$slug/replay'
     | '/dashboard/'
     | '/dashboard/webinars/$id'
     | '/api/public/hooks/email-dispatcher'
@@ -211,6 +221,7 @@ export interface FileRouteTypes {
     | '/dashboard/new'
     | '/w/$slug/embed'
     | '/w/$slug/live'
+    | '/w/$slug/replay'
     | '/dashboard'
     | '/dashboard/webinars/$id'
     | '/api/public/hooks/email-dispatcher'
@@ -231,6 +242,7 @@ export interface FileRouteTypes {
     | '/_app/dashboard/new'
     | '/w/$slug/embed'
     | '/w/$slug/live'
+    | '/w/$slug/replay'
     | '/_app/dashboard/'
     | '/_app/dashboard/webinars/$id'
     | '/api/public/hooks/email-dispatcher'
@@ -288,6 +300,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/dashboard/'
       preLoaderRoute: typeof AppDashboardIndexRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/w/$slug/replay': {
+      id: '/w/$slug/replay'
+      path: '/replay'
+      fullPath: '/w/$slug/replay'
+      preLoaderRoute: typeof WSlugReplayRouteImport
+      parentRoute: typeof WSlugRoute
     }
     '/w/$slug/live': {
       id: '/w/$slug/live'
@@ -422,11 +441,13 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 interface WSlugRouteChildren {
   WSlugEmbedRoute: typeof WSlugEmbedRoute
   WSlugLiveRoute: typeof WSlugLiveRoute
+  WSlugReplayRoute: typeof WSlugReplayRoute
 }
 
 const WSlugRouteChildren: WSlugRouteChildren = {
   WSlugEmbedRoute: WSlugEmbedRoute,
   WSlugLiveRoute: WSlugLiveRoute,
+  WSlugReplayRoute: WSlugReplayRoute,
 }
 
 const WSlugRouteWithChildren = WSlugRoute._addFileChildren(WSlugRouteChildren)

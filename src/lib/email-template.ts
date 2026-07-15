@@ -21,7 +21,7 @@ export const DEFAULT_TEMPLATES: Record<string, EmailTemplate> = {
   },
   follow_up: {
     subject: `Thanks for joining "{{webinar_title}}"`,
-    body: `Thanks for being part of {{webinar_title}}.\n\nIf you missed it, we'll share a replay soon.`,
+    body: `Thanks for being part of {{webinar_title}}.\n\nThe replay is ready — watch it any time using the button below.`,
   },
 };
 

@@ -57,6 +57,7 @@ function PublicRegistration() {
 
   if (matchRoute({ to: "/w/$slug/live", params: { slug } })) return <Outlet />;
   if (matchRoute({ to: "/w/$slug/embed", params: { slug } })) return <Outlet />;
+  if (matchRoute({ to: "/w/$slug/replay", params: { slug } })) return <Outlet />;
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);

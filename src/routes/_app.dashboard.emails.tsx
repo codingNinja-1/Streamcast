@@ -521,7 +521,8 @@ function EmailLog() {
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border border-border bg-card">
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-sm">
             <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
               <tr>
                 <th className="p-3">Kind</th>
@@ -557,6 +558,7 @@ function EmailLog() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 

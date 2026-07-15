@@ -6,6 +6,10 @@ type PaystackEvent = {
   event: string;
   data: {
     reference?: string;
+    amount?: number;
+    currency?: string;
+    channel?: string;
+    paid_at?: string;
     metadata?: { user_id?: string };
     plan?: string | { plan_code?: string } | null;
     subscription_code?: string;
@@ -66,6 +70,23 @@ async function routeEvent(evt: PaystackEvent) {
         paystack_customer_code: evt.data.customer?.customer_code ?? null,
         last_transaction_reference: evt.data.reference ?? null,
       });
+      // Record revenue in our own ledger — Paystack's list API can't
+      // attribute transactions to this app reliably. Reference is unique,
+      // so webhook retries don't double-count.
+      if (evt.data.reference && typeof evt.data.amount === "number") {
+        await supabaseAdmin.from("billing_transactions" as any).upsert(
+          {
+            reference: evt.data.reference,
+            user_id: userId,
+            customer_email: evt.data.customer?.email ?? null,
+            amount_kobo: evt.data.amount,
+            currency: evt.data.currency ?? "NGN",
+            channel: evt.data.channel ?? null,
+            paid_at: evt.data.paid_at ?? new Date().toISOString(),
+          },
+          { onConflict: "reference", ignoreDuplicates: true },
+        );
+      }
       return;
     }
     case "subscription.create": {

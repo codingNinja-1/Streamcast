@@ -41,6 +41,7 @@ function AdminPage() {
   const { isAdmin, isLoading: checkingAdmin } = useIsAdmin();
   const qc = useQueryClient();
   const [endingId, setEndingId] = useState<string | null>(null);
+  const [emailFilter, setEmailFilter] = useState<"pending" | "sent" | "failed" | null>(null);
   const fetchBilling = useServerFn(getBillingOverview);
 
   const { data: subscriptions } = useQuery({
@@ -156,6 +157,8 @@ function AdminPage() {
   const pendingEmails = emailJobs.filter((j) => !j.sent_at && !j.error);
   const failedEmails = emailJobs.filter((j) => !!j.error);
   const sentEmails = emailJobs.filter((j) => !!j.sent_at);
+  const filteredEmails =
+    emailFilter === "pending" ? pendingEmails : emailFilter === "sent" ? sentEmails : emailFilter === "failed" ? failedEmails : [];
 
   return (
     <div className="mx-auto max-w-6xl p-6 md:p-10">
@@ -312,46 +315,81 @@ function AdminPage() {
 
       {/* Email delivery health */}
       <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><Mail className="h-4 w-4" /> Email delivery</h2>
+      <p className="mb-3 text-xs text-muted-foreground">Tap a card to see the emails in that state.</p>
       <div className="mb-6 grid gap-3 grid-cols-3">
-        <StatCard label="Pending" value={pendingEmails.length} />
-        <StatCard label="Sent" value={sentEmails.length} />
-        <StatCard label="Failed" value={failedEmails.length} highlight={failedEmails.length > 0} danger />
+        <StatCard
+          label="Pending"
+          value={pendingEmails.length}
+          selected={emailFilter === "pending"}
+          onClick={() => setEmailFilter(emailFilter === "pending" ? null : "pending")}
+        />
+        <StatCard
+          label="Sent"
+          value={sentEmails.length}
+          selected={emailFilter === "sent"}
+          onClick={() => setEmailFilter(emailFilter === "sent" ? null : "sent")}
+        />
+        <StatCard
+          label="Failed"
+          value={failedEmails.length}
+          highlight={failedEmails.length > 0}
+          danger
+          selected={emailFilter === "failed"}
+          onClick={() => setEmailFilter(emailFilter === "failed" ? null : "failed")}
+        />
       </div>
-      {failedEmails.length > 0 && (
+      {emailFilter && (
         <div className="overflow-hidden rounded-xl border border-border bg-card">
+          <div className="border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium uppercase text-muted-foreground">
+            {emailFilter} emails ({filteredEmails.length})
+          </div>
+          {filteredEmails.length === 0 ? (
+            <div className="p-6 text-center text-sm text-muted-foreground">No {emailFilter} emails.</div>
+          ) : (
           <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] text-sm">
+          <table className="w-full min-w-[640px] text-sm">
             <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
               <tr>
                 <th className="p-3">Kind</th>
                 <th className="p-3">To</th>
+                <th className="p-3">{emailFilter === "sent" ? "Sent at" : "Scheduled for"}</th>
                 <th className="p-3">Attempts</th>
-                <th className="p-3">Error</th>
+                {emailFilter === "failed" && <th className="p-3">Error</th>}
               </tr>
             </thead>
             <tbody>
-              {failedEmails.slice(0, 20).map((j) => (
+              {filteredEmails.slice(0, 50).map((j) => (
                 <tr key={j.id} className="border-b border-border/60 last:border-0">
                   <td className="p-3">{j.kind}</td>
                   <td className="p-3 text-muted-foreground">{j.to_email}</td>
+                  <td className="p-3 text-muted-foreground">
+                    {new Date(emailFilter === "sent" ? j.sent_at! : j.send_at).toLocaleString()}
+                  </td>
                   <td className="p-3">{j.attempts}</td>
-                  <td className="max-w-[320px] truncate p-3 text-destructive" title={j.error ?? ""}>{j.error}</td>
+                  {emailFilter === "failed" && (
+                    <td className="max-w-[320px] truncate p-3 text-destructive" title={j.error ?? ""}>{j.error}</td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
           </div>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-function StatCard({ icon, label, value, highlight, danger }: { icon?: React.ReactNode; label: string; value: number | string; highlight?: boolean; danger?: boolean }) {
+function StatCard({ icon, label, value, highlight, danger, selected, onClick }: { icon?: React.ReactNode; label: string; value: number | string; highlight?: boolean; danger?: boolean; selected?: boolean; onClick?: () => void }) {
+  const Tag = onClick ? "button" : "div";
   return (
-    <div className="rounded-xl border border-border bg-card p-4 shadow-card">
+    <Tag
+      onClick={onClick}
+      className={`rounded-xl border bg-card p-4 text-left shadow-card ${selected ? "border-primary ring-1 ring-primary" : "border-border"} ${onClick ? "cursor-pointer transition-colors hover:border-primary/60" : ""}`}
+    >
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">{icon}{label}</div>
       <div className={`mt-1.5 text-2xl font-semibold ${highlight ? (danger ? "text-destructive" : "text-emerald-400") : ""}`}>{value}</div>
-    </div>
+    </Tag>
   );
 }

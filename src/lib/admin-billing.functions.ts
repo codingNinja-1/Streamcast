@@ -29,63 +29,46 @@ export type BillingTransaction = {
   channel: string | null;
 };
 
-type PaystackTx = {
+type LedgerRow = {
   reference: string;
-  amount: number;
+  amount_kobo: number;
   currency: string;
-  status: string;
   paid_at: string | null;
+  customer_email: string | null;
   channel: string | null;
-  customer?: { email?: string };
-  plan?: string | { plan_code?: string } | null;
 };
 
-function txPlanCode(t: PaystackTx): string | null {
-  if (!t.plan) return null;
-  return typeof t.plan === "string" ? t.plan : t.plan.plan_code ?? null;
-}
-
-// Live revenue data from Paystack for the admin dashboard, restricted to
-// transactions on THIS app's plan — the Paystack account may hold unrelated
-// transactions (other projects, test data), so account-wide totals would lie.
-// Amounts are in kobo (divide by 100 for naira), same unit Paystack uses.
+// Revenue data for the admin dashboard, read from our own billing_transactions
+// ledger (written by the Paystack webhook on each successful charge). We don't
+// query Paystack's list API here: it can't attribute transactions to this app —
+// its plan field comes back empty, and customer/metadata heuristics sweep in
+// unrelated transactions when the Paystack account is shared across projects.
 export const getBillingOverview = createServerFn({ method: "POST" })
   .inputValidator(z.object({ accessToken: z.string().min(1) }).parse)
   .handler(async ({ data }) => {
     await assertAdmin(data.accessToken);
 
-    const secret = process.env.PAYSTACK_SECRET_KEY;
-    if (!secret) throw new Error("Paystack is not configured");
-    const planCode = process.env.PAYSTACK_PLAN_CODE;
-    if (!planCode) throw new Error("Paystack plan is not configured");
-    const headers = { Authorization: `Bearer ${secret}` };
+    const { data: rows, error } = await supabaseAdmin
+      .from("billing_transactions" as any)
+      .select("reference,amount_kobo,currency,paid_at,customer_email,channel")
+      .order("paid_at", { ascending: false });
+    if (error) throw new Error(error.message);
 
-    // Paginate through recent transactions (up to 500) and keep only this
-    // app's plan. Low-volume-friendly; revisit if transaction count grows.
-    const planTxs: PaystackTx[] = [];
-    for (let page = 1; page <= 5; page++) {
-      const res = await fetch(`https://api.paystack.co/transaction?perPage=100&page=${page}`, { headers });
-      const json = (await res.json()) as { status: boolean; data?: PaystackTx[] };
-      const rows = json.data ?? [];
-      planTxs.push(...rows.filter((t) => txPlanCode(t) === planCode));
-      if (rows.length < 100) break;
-    }
+    const ledger = (rows ?? []) as unknown as LedgerRow[];
+    const totalVolumeKobo = ledger.reduce((sum, t) => sum + t.amount_kobo, 0);
 
-    const successful = planTxs.filter((t) => t.status === "success");
-    const totalVolumeKobo = successful.reduce((sum, t) => sum + t.amount, 0);
-
-    const transactions: BillingTransaction[] = planTxs.slice(0, 15).map((t) => ({
+    const transactions: BillingTransaction[] = ledger.slice(0, 15).map((t) => ({
       reference: t.reference,
-      amountKobo: t.amount,
+      amountKobo: t.amount_kobo,
       currency: t.currency,
-      status: t.status,
+      status: "success",
       paidAt: t.paid_at,
-      customerEmail: t.customer?.email ?? null,
+      customerEmail: t.customer_email,
       channel: t.channel,
     }));
 
     return {
-      totalTransactions: successful.length,
+      totalTransactions: ledger.length,
       totalVolumeKobo,
       transactions,
     };

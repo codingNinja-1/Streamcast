@@ -28,15 +28,31 @@ async function assertHostAndPlan(webinarId: string, accessToken: string) {
   return w;
 }
 
+async function requireUser(accessToken: string): Promise<string> {
+  const supabase = createClient<Database>(
+    process.env.SUPABASE_URL!,
+    process.env.SUPABASE_PUBLISHABLE_KEY!,
+    { global: { headers: { Authorization: `Bearer ${accessToken}` } }, auth: { persistSession: false, autoRefreshToken: false } },
+  );
+  const { data: claims, error } = await supabase.auth.getClaims(accessToken);
+  if (error || !claims?.claims?.sub) throw new Error("Unauthorized");
+  return claims.claims.sub as string;
+}
+
+// ~20 MB of base64 ≈ 15 MB decoded — caps the work pdf-parse/mammoth will do.
+const MAX_SCRIPT_BASE64_LEN = 20 * 1024 * 1024;
+
 export const extractScriptText = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) =>
     z.object({
-      base64: z.string(),
-      mimeType: z.string(),
-      filename: z.string(),
+      accessToken: z.string().min(1),
+      base64: z.string().max(MAX_SCRIPT_BASE64_LEN, "File is too large (max ~15 MB)"),
+      mimeType: z.string().max(200),
+      filename: z.string().max(300),
     }).parse(data)
   )
   .handler(async ({ data }) => {
+    await requireUser(data.accessToken);
     const buf = Buffer.from(data.base64, "base64");
     const ext = data.filename.split(".").pop()?.toLowerCase() ?? "";
     const mime = data.mimeType.toLowerCase();

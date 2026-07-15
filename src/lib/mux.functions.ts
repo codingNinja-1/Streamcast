@@ -1,6 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
+import { createClient } from "@supabase/supabase-js";
 import Mux from "@mux/mux-node";
 import { z } from "zod";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import type { Database } from "@/integrations/supabase/types";
 
 function getMux() {
   const tokenId = process.env.MUX_TOKEN_ID;
@@ -9,9 +12,24 @@ function getMux() {
   return new Mux({ tokenId, tokenSecret });
 }
 
+// Any signed-in host may upload/inspect Mux assets (uploads happen before a
+// webinar row exists, so host-ownership can't be checked at that point — an
+// authenticated caller is the correct boundary here).
+async function requireUser(accessToken: string): Promise<string> {
+  const supabase = createClient<Database>(
+    process.env.SUPABASE_URL!,
+    process.env.SUPABASE_PUBLISHABLE_KEY!,
+    { global: { headers: { Authorization: `Bearer ${accessToken}` } }, auth: { persistSession: false, autoRefreshToken: false } },
+  );
+  const { data: claims, error } = await supabase.auth.getClaims(accessToken);
+  if (error || !claims?.claims?.sub) throw new Error("Unauthorized");
+  return claims.claims.sub as string;
+}
+
 export const createMuxUpload = createServerFn({ method: "POST" })
-  .inputValidator(z.object({ corsOrigin: z.string() }).parse)
+  .inputValidator(z.object({ corsOrigin: z.string(), accessToken: z.string().min(1) }).parse)
   .handler(async ({ data }) => {
+    await requireUser(data.accessToken);
     const mux = getMux();
     const upload = await mux.video.uploads.create({
       cors_origin: data.corsOrigin,
@@ -29,8 +47,9 @@ export const createMuxUpload = createServerFn({ method: "POST" })
   });
 
 export const getMuxUploadStatus = createServerFn({ method: "POST" })
-  .inputValidator(z.object({ uploadId: z.string() }).parse)
+  .inputValidator(z.object({ uploadId: z.string(), accessToken: z.string().min(1) }).parse)
   .handler(async ({ data }) => {
+    await requireUser(data.accessToken);
     const mux = getMux();
     const upload = await mux.video.uploads.retrieve(data.uploadId);
 
@@ -50,16 +69,39 @@ export const getMuxUploadStatus = createServerFn({ method: "POST" })
   });
 
 export const getMuxVideoDuration = createServerFn({ method: "POST" })
-  .inputValidator(z.object({ assetId: z.string() }).parse)
+  .inputValidator(z.object({ assetId: z.string(), accessToken: z.string().min(1) }).parse)
   .handler(async ({ data }) => {
+    await requireUser(data.accessToken);
     const mux = getMux();
     const asset = await mux.video.assets.retrieve(data.assetId);
     return { durationSeconds: asset.duration ?? null };
   });
 
 export const deleteMuxAsset = createServerFn({ method: "POST" })
-  .inputValidator(z.object({ assetId: z.string() }).parse)
+  .inputValidator(z.object({ assetId: z.string(), accessToken: z.string().min(1) }).parse)
   .handler(async ({ data }) => {
+    const userId = await requireUser(data.accessToken);
+
+    // If the asset is already attached to a webinar or recording, only its
+    // host may delete it. An orphan asset (a just-uploaded file being removed
+    // mid-creation, not yet attached to anything) is deletable by any signed-in
+    // user — they could only have obtained the id by uploading it themselves.
+    const { data: ownerWebinar } = await supabaseAdmin
+      .from("webinars")
+      .select("host_id")
+      .eq("mux_asset_id" as any, data.assetId)
+      .maybeSingle();
+    let ownerHostId = (ownerWebinar as { host_id: string } | null)?.host_id ?? null;
+    if (!ownerHostId) {
+      const { data: rec } = await supabaseAdmin
+        .from("recordings" as any)
+        .select("webinar_id, webinars(host_id)")
+        .eq("mux_asset_id", data.assetId)
+        .maybeSingle();
+      ownerHostId = (rec as any)?.webinars?.host_id ?? null;
+    }
+    if (ownerHostId && ownerHostId !== userId) throw new Error("Not the host");
+
     const mux = getMux();
     await mux.video.assets.delete(data.assetId);
   });
@@ -89,8 +131,9 @@ function parseVtt(vtt: string): TranscriptCue[] {
 }
 
 export const getMuxTranscript = createServerFn({ method: "POST" })
-  .inputValidator(z.object({ assetId: z.string() }).parse)
+  .inputValidator(z.object({ assetId: z.string(), accessToken: z.string().min(1) }).parse)
   .handler(async ({ data }) => {
+    await requireUser(data.accessToken);
     const mux = getMux();
     const asset = await mux.video.assets.retrieve(data.assetId);
     const playbackId = asset.playback_ids?.find((p) => p.policy === "public")?.id;

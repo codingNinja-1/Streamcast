@@ -17,6 +17,7 @@ export function ChatPanel({
   hostId,
   videoTime,
   since,
+  joinToken,
 }: {
   webinarId: string;
   hostId?: string;
@@ -24,6 +25,8 @@ export function ChatPanel({
   videoTime?: number | null;
   // ISO timestamp — filters messages for non-simulated live streams only.
   since?: string | null;
+  // Registrant join token — authorizes anonymous attendees to post via the RPC.
+  joinToken?: string | null;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
@@ -97,16 +100,17 @@ export function ChatPanel({
     e.preventDefault();
     if (!text.trim() || !nameConfirmed || busy) return;
     setBusy(true);
-    const { error } = await supabase.from("chat_messages").insert({
-      webinar_id: webinarId,
-      display_name: name,
-      body: text.trim(),
-      // Record where in the video this message was sent so it can replay in sync
-      video_offset_seconds: videoTime != null ? Math.floor(videoTime) : null,
-      ...(authUserId ? { user_id: authUserId } : {}),
+    // Post via the RPC: it binds user_id server-side (no spoofing), authorizes
+    // anon attendees by join token, and enforces length limits.
+    const { error } = await supabase.rpc("post_chat_message" as any, {
+      _webinar_id: webinarId,
+      _display_name: name.slice(0, 60),
+      _body: text.trim().slice(0, 500),
+      _video_offset_seconds: videoTime != null ? Math.floor(videoTime) : null,
+      _join_token: joinToken ?? null,
     });
     if (!error) setText("");
-    else toast.error("Message didn't send — " + error.message);
+    else toast.error("Message didn't send. Please try again.");
     setBusy(false);
   }
 

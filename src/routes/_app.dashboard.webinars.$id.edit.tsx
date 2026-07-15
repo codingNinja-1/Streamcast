@@ -58,7 +58,10 @@ function EditWebinar() {
     if (!assetId) return;
     setFetchingDuration(true);
     try {
-      const { durationSeconds } = await getVideoDuration({ data: { assetId } });
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) throw new Error("Not signed in");
+      const { durationSeconds } = await getVideoDuration({ data: { assetId, accessToken } });
       if (durationSeconds) {
         setDuration(Math.ceil(durationSeconds / 60));
         toast.success(`Duration set to ${Math.ceil(durationSeconds / 60)} min from video.`);

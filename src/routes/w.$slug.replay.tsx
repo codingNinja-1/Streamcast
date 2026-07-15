@@ -152,6 +152,7 @@ function ReplayPage() {
             hostId={webinar.host_id}
             videoTime={videoTime}
             since={null}
+            joinToken={t ?? null}
           />
         )}
       </div>

@@ -8,7 +8,7 @@ export function useUserPlan() {
     queryKey: ["user-plan", user?.id],
     enabled: !!user?.id,
     queryFn: async () => {
-      const { data, error } = await supabase.rpc("get_user_plan" as any, { _user_id: user!.id });
+      const { data, error } = await supabase.rpc("get_current_user_plan" as any);
       if (error) throw error;
       return (data as "free" | "pro") ?? "free";
     },

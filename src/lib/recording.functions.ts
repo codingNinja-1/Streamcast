@@ -67,6 +67,16 @@ export const finalizeRecording = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     await assertHost(data.webinarId, data.accessToken);
 
+    // Confirm the recording actually belongs to this (host-owned) webinar —
+    // otherwise a host could finalize/overwrite another webinar's recording.
+    const { data: rec } = await db
+      .from("recordings")
+      .select("id")
+      .eq("id", data.recordingId)
+      .eq("webinar_id", data.webinarId)
+      .maybeSingle();
+    if (!rec) throw new Error("Recording not found for this webinar");
+
     // Use Supabase's own getPublicUrl to get the correct public URL for Mux to fetch
     const bucket = process.env.SUPABASE_S3_BUCKET || "Recordings";
     const { data: urlData } = supabaseAdmin.storage.from(bucket).getPublicUrl(data.filePath);
@@ -81,7 +91,7 @@ export const finalizeRecording = createServerFn({ method: "POST" })
       processing_error: null,
       mux_asset_id: null,
       mux_playback_id: null,
-    }).eq("id", data.recordingId);
+    }).eq("id", data.recordingId).eq("webinar_id", data.webinarId);
 
     // Submit to Mux as a regular VOD asset
     const mux = getMux();
@@ -91,10 +101,10 @@ export const finalizeRecording = createServerFn({ method: "POST" })
         playback_policy: ["public"],
         mp4_support: "capped-1080p",
       } as any);
-      await db.from("recordings").update({ mux_asset_id: asset.id }).eq("id", data.recordingId);
+      await db.from("recordings").update({ mux_asset_id: asset.id }).eq("id", data.recordingId).eq("webinar_id", data.webinarId);
       return { ok: true, muxAssetId: asset.id };
     } catch (e: any) {
-      await db.from("recordings").update({ processing_error: `Mux error: ${e.message}` }).eq("id", data.recordingId);
+      await db.from("recordings").update({ processing_error: `Mux error: ${e.message}` }).eq("id", data.recordingId).eq("webinar_id", data.webinarId);
       throw new Error(`Mux error: ${e.message}`);
     }
   });

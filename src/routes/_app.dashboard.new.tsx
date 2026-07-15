@@ -58,8 +58,11 @@ function NewWebinar() {
     setUploadStatus("uploading");
     setUploadProgress(0);
     try {
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) throw new Error("Not signed in");
       const origin = window.location.origin;
-      const { uploadId: uid, uploadUrl } = await createUpload({ data: { corsOrigin: origin } });
+      const { uploadId: uid, uploadUrl } = await createUpload({ data: { corsOrigin: origin, accessToken } });
       await new Promise<void>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.upload.onprogress = (ev) => {
@@ -74,7 +77,7 @@ function NewWebinar() {
       setUploadProgress(100);
       const poll = setInterval(async () => {
         try {
-          const result = await getUploadStatus({ data: { uploadId: uid } });
+          const result = await getUploadStatus({ data: { uploadId: uid, accessToken } });
           if (result.assetStatus === "ready" && result.playbackId && result.assetId) {
             clearInterval(poll);
             setMuxAssetId(result.assetId);
@@ -98,7 +101,11 @@ function NewWebinar() {
 
   async function handleRemoveUpload() {
     if (muxAssetId) {
-      try { await deleteAsset({ data: { assetId: muxAssetId } }); } catch { /* best effort */ }
+      try {
+        const { data: sess } = await supabase.auth.getSession();
+        const accessToken = sess.session?.access_token;
+        if (accessToken) await deleteAsset({ data: { assetId: muxAssetId, accessToken } });
+      } catch { /* best effort */ }
     }
     setMuxAssetId(null);
     setMuxPlaybackId(null);

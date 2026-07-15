@@ -168,7 +168,10 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId }: { webinarI
     if (!muxAssetId) return;
     setCheckingTranscript(true);
     try {
-      const result = await fetchTranscript({ data: { assetId: muxAssetId } });
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) throw new Error("Not signed in");
+      const result = await fetchTranscript({ data: { assetId: muxAssetId, accessToken } });
       if (result.errored) {
         toast.error("Transcript generation failed for this video.");
       } else if (!result.ready) {
@@ -208,7 +211,10 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId }: { webinarI
           binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
         }
         const base64 = btoa(binary);
-        const text = await extract({ data: { base64, mimeType: file.type, filename: file.name } });
+        const { data: sess } = await supabase.auth.getSession();
+        const accessToken = sess.session?.access_token;
+        if (!accessToken) throw new Error("Not signed in");
+        const text = await extract({ data: { base64, mimeType: file.type, filename: file.name, accessToken } });
         setScript(text);
       }
       toast.success("Script extracted from file.");
@@ -571,8 +577,11 @@ function WebinarDetail() {
     setUploadStatus("uploading");
     setUploadProgress(0);
     try {
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) throw new Error("Not signed in");
       const origin = window.location.origin;
-      const { uploadId: uid, uploadUrl } = await createUpload({ data: { corsOrigin: origin } });
+      const { uploadId: uid, uploadUrl } = await createUpload({ data: { corsOrigin: origin, accessToken } });
       setUploadId(uid);
       await new Promise<void>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
@@ -589,7 +598,7 @@ function WebinarDetail() {
       // Poll for asset readiness
       const poll = setInterval(async () => {
         try {
-          const result = await getUploadStatus({ data: { uploadId: uid } });
+          const result = await getUploadStatus({ data: { uploadId: uid, accessToken } });
           if (result.assetStatus === "ready" && result.playbackId && result.assetId) {
             clearInterval(poll);
             const { error } = await supabase
@@ -618,7 +627,10 @@ function WebinarDetail() {
     if (!w?.mux_asset_id) return;
     if (!confirm("Remove this video? It will be deleted from Mux.")) return;
     try {
-      await deleteAsset({ data: { assetId: w.mux_asset_id } });
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) throw new Error("Not signed in");
+      await deleteAsset({ data: { assetId: w.mux_asset_id, accessToken } });
       await supabase.from("webinars").update({ mux_asset_id: null, mux_playback_id: null } as any).eq("id", id);
       qc.invalidateQueries({ queryKey: ["webinar", id] });
       setUploadStatus("idle");

@@ -416,6 +416,7 @@ function AttendeeLive() {
           hostId={(webinar as any).host_id}
           videoTime={videoTime}
           since={!isSimulated ? (regInfo?.starts_at ?? webinar.live_started_at) : null}
+          joinToken={t ?? null}
         />}
       </div>
     </div>

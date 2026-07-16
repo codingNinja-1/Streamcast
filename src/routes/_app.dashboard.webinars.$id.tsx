@@ -14,6 +14,7 @@ import { parseYouTubeId } from "@/lib/youtube";
 import { createMuxUpload, getMuxUploadStatus, deleteMuxAsset, getMuxTranscript, type TranscriptCue } from "@/lib/mux.functions";
 import { getRecordings, promoteRecordingToReplay, finalizeRecording } from "@/lib/recording.functions";
 import { generateAiChat, extractScriptText, type GeneratedMessage } from "@/lib/ai-chat.functions";
+import { initializeViewerBoostCheckout } from "@/lib/paystack.functions";
 import { useUserPlan } from "@/hooks/use-user-plan";
 import { toast } from "sonner";
 
@@ -593,6 +594,46 @@ function WebinarDetail() {
   const [payLabel, setPayLabel] = useState("Pay Now");
   const [payAutoMin, setPayAutoMin] = useState("");
 
+  // Simulated viewers (paid boost)
+  const buyViewers = useServerFn(initializeViewerBoostCheckout);
+  const [boostQty, setBoostQty] = useState(100);
+  const [boostBusy, setBoostBusy] = useState(false);
+
+  async function handleBuyViewers() {
+    setBoostBusy(true);
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) throw new Error("Not signed in");
+      const { authorizationUrl } = await buyViewers({
+        data: {
+          accessToken,
+          webinarId: id,
+          quantity: boostQty,
+          callbackUrl: `${window.location.origin}/dashboard/webinars/${id}?boost=success`,
+        },
+      });
+      window.location.href = authorizationUrl;
+    } catch (err) {
+      toast.error((err as Error).message);
+      setBoostBusy(false);
+    }
+  }
+
+  // After returning from Paystack, poll the webinar row until the webhook lands.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!new URLSearchParams(window.location.search).has("boost")) return;
+    toast.success("Payment received — updating your viewer count…");
+    let n = 0;
+    const iv = setInterval(() => {
+      qc.invalidateQueries({ queryKey: ["webinar", id] });
+      if (++n >= 6) clearInterval(iv);
+    }, 2000);
+    return () => clearInterval(iv);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Mux upload state
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadStatus, setUploadStatus] = useState<"idle" | "uploading" | "processing" | "ready" | "error">("idle");
@@ -990,6 +1031,41 @@ function WebinarDetail() {
               </div>
               <Button size="sm" onClick={() => savePayButton.mutate()} disabled={savePayButton.isPending}>
                 <Save className="mr-1 h-3.5 w-3.5" /> Save
+              </Button>
+            </div>
+          </div>
+
+          {/* Simulated viewers */}
+          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+            <div className="mb-2 flex items-center gap-2">
+              <Users className="h-4 w-4 text-primary" />
+              <h2 className="text-base font-semibold">Simulated viewers</h2>
+            </div>
+            <p className="mb-3 text-xs text-muted-foreground">
+              Boost the live viewer count attendees see — ₦1,000 per 100 viewers. Added on top of real viewers, with a natural ramp.
+            </p>
+            <div className="mb-3 rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm">
+              Current boost: <span className="font-semibold">{(webinar as any)?.simulated_viewers ?? 0}</span> viewers
+            </div>
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Viewers to add</Label>
+                <Input
+                  type="number"
+                  min={100}
+                  step={100}
+                  value={boostQty}
+                  onChange={(e) => setBoostQty(Math.max(100, Math.round((Number(e.target.value) || 0) / 100) * 100))}
+                  className="text-sm"
+                />
+              </div>
+              <Button
+                size="sm"
+                onClick={handleBuyViewers}
+                disabled={boostBusy || boostQty < 100}
+                className="w-full bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90"
+              >
+                {boostBusy ? "Loading…" : `Buy ${boostQty} viewers · ₦${((boostQty / 100) * 1000).toLocaleString()}`}
               </Button>
             </div>
           </div>

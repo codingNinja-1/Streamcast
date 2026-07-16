@@ -12,6 +12,7 @@ import { ShareButton } from "@/components/share-button";
 import { getAttendeeLiveKitToken } from "@/lib/livekit.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { useViewerCount } from "@/hooks/use-viewer-count";
+import { simulatedViewerCount, seedFromId } from "@/lib/simulated-viewers";
 
 const Search = z.object({ t: z.string().optional() });
 
@@ -62,7 +63,7 @@ function AttendeeLive() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("webinars")
-        .select("id,title,slug,status,youtube_url,mux_playback_id,live_started_at,is_automated,host_id,pay_button_url,pay_button_label,pay_button_enabled")
+        .select("id,title,slug,status,youtube_url,mux_playback_id,live_started_at,is_automated,host_id,pay_button_url,pay_button_label,pay_button_enabled,simulated_viewers")
         .eq("slug", slug)
         .maybeSingle();
       if (error) throw error;
@@ -266,6 +267,12 @@ function AttendeeLive() {
     : webinar?.status === "live");
 
   const viewerCount = useViewerCount(webinar?.id, isSessionLive);
+  // Paid simulated-viewer boost layered on top of the real presence count.
+  const displayViewers = viewerCount + simulatedViewerCount(
+    (webinar as any)?.simulated_viewers ?? 0,
+    isSessionLive ? videoTime : null,
+    seedFromId(webinar?.id),
+  );
   // LiveKit attendees still need a join token; simulated live is open.
   const canFetchToken = !!webinar && !isSimulated && !!t;
 
@@ -317,9 +324,9 @@ function AttendeeLive() {
         {title && <div className="hidden truncate text-sm font-medium sm:block">{title}</div>}
         <div className="flex items-center gap-2">
           {isSessionLive && <span className="text-xs font-semibold text-red-500">● LIVE</span>}
-          {isSessionLive && viewerCount > 0 && (
+          {isSessionLive && displayViewers > 0 && (
             <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-              <Eye className="h-3.5 w-3.5" /> {viewerCount}
+              <Eye className="h-3.5 w-3.5" /> {displayViewers}
             </span>
           )}
           {webinar && (

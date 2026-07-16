@@ -47,6 +47,50 @@ export const initializeSubscriptionCheckout = createServerFn({ method: "POST" })
     return { authorizationUrl: json.data.authorization_url, reference: json.data.reference };
   });
 
+// One-time purchase of simulated viewers for a webinar (₦1000 per 100).
+// Not a subscription — no plan on the transaction, so the webhook treats it
+// as a one-off charge (see paystack.ts, viewer_boost branch).
+export const initializeViewerBoostCheckout = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      accessToken: z.string().min(1),
+      webinarId: z.string().uuid(),
+      quantity: z.number().int().positive().max(100000).refine((q) => q % 100 === 0, {
+        message: "Quantity must be a multiple of 100",
+      }),
+      callbackUrl: z.string().url(),
+    }).parse,
+  )
+  .handler(async ({ data }) => {
+    const { userId, email } = await getVerifiedUser(data.accessToken);
+
+    // Must own the webinar being boosted.
+    const { data: w } = await supabaseAdmin
+      .from("webinars")
+      .select("id,host_id")
+      .eq("id", data.webinarId)
+      .single();
+    if (!w) throw new Error("Webinar not found");
+    if (w.host_id !== userId) throw new Error("Not the host");
+
+    const amountKobo = data.quantity * 1000; // ₦10 per viewer → ₦1000 per 100
+
+    const res = await fetch("https://api.paystack.co/transaction/initialize", {
+      method: "POST",
+      headers: paystackHeaders(),
+      body: JSON.stringify({
+        email,
+        amount: amountKobo,
+        currency: "NGN",
+        callback_url: data.callbackUrl,
+        metadata: { type: "viewer_boost", user_id: userId, webinar_id: data.webinarId, quantity: data.quantity },
+      }),
+    });
+    const json = (await res.json()) as { status: boolean; message?: string; data?: { authorization_url: string; reference: string } };
+    if (!json.status || !json.data) throw new Error(json.message || "Could not start checkout");
+    return { authorizationUrl: json.data.authorization_url, reference: json.data.reference };
+  });
+
 export const getSubscriptionManageLink = createServerFn({ method: "POST" })
   .inputValidator(z.object({ accessToken: z.string().min(1) }).parse)
   .handler(async ({ data }) => {

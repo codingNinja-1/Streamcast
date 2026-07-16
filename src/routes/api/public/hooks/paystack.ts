@@ -10,7 +10,7 @@ type PaystackEvent = {
     currency?: string;
     channel?: string;
     paid_at?: string;
-    metadata?: { user_id?: string };
+    metadata?: { user_id?: string; type?: string; webinar_id?: string; quantity?: number | string };
     plan?: string | { plan_code?: string } | null;
     subscription_code?: string;
     email_token?: string;
@@ -57,36 +57,49 @@ async function upsertForUser(userId: string, patch: Record<string, unknown>) {
   }
 }
 
+// Record revenue in our own ledger — Paystack's list API can't attribute
+// transactions to this app reliably. Reference is unique, so webhook retries
+// don't double-count.
+async function recordTransaction(evt: PaystackEvent, userId: string) {
+  if (!evt.data.reference || typeof evt.data.amount !== "number") return;
+  await supabaseAdmin.from("billing_transactions" as any).upsert(
+    {
+      reference: evt.data.reference,
+      user_id: userId,
+      customer_email: evt.data.customer?.email ?? null,
+      amount_kobo: evt.data.amount,
+      currency: evt.data.currency ?? "NGN",
+      channel: evt.data.channel ?? null,
+      paid_at: evt.data.paid_at ?? new Date().toISOString(),
+    },
+    { onConflict: "reference", ignoreDuplicates: true },
+  );
+}
+
 async function routeEvent(evt: PaystackEvent) {
   const userId = await resolveUserId(evt);
   if (!userId) return; // nothing we can attribute this to — drop it
 
   switch (evt.event) {
     case "charge.success": {
-      // Only relevant if this charge is tied to a subscription plan.
+      // One-time simulated-viewer purchase (no subscription plan).
+      if (evt.data.metadata?.type === "viewer_boost") {
+        const webinarId = evt.data.metadata.webinar_id;
+        const qty = Number(evt.data.metadata.quantity);
+        if (webinarId && Number.isFinite(qty) && qty > 0) {
+          await supabaseAdmin.rpc("add_simulated_viewers" as any, { _webinar_id: webinarId, _qty: Math.floor(qty) });
+          await recordTransaction(evt, userId);
+        }
+        return;
+      }
+      // Otherwise only relevant if this charge is tied to a subscription plan.
       if (!evt.data.plan) return;
       await upsertForUser(userId, {
         status: "active",
         paystack_customer_code: evt.data.customer?.customer_code ?? null,
         last_transaction_reference: evt.data.reference ?? null,
       });
-      // Record revenue in our own ledger — Paystack's list API can't
-      // attribute transactions to this app reliably. Reference is unique,
-      // so webhook retries don't double-count.
-      if (evt.data.reference && typeof evt.data.amount === "number") {
-        await supabaseAdmin.from("billing_transactions" as any).upsert(
-          {
-            reference: evt.data.reference,
-            user_id: userId,
-            customer_email: evt.data.customer?.email ?? null,
-            amount_kobo: evt.data.amount,
-            currency: evt.data.currency ?? "NGN",
-            channel: evt.data.channel ?? null,
-            paid_at: evt.data.paid_at ?? new Date().toISOString(),
-          },
-          { onConflict: "reference", ignoreDuplicates: true },
-        );
-      }
+      await recordTransaction(evt, userId);
       return;
     }
     case "subscription.create": {

@@ -25,13 +25,27 @@ function formatDate(iso: string, tz: string) {
   }
 }
 
+// Templates are per-host now: key overrides by `${host_id}:${kind}`, with the
+// shared NULL defaults under `default:${kind}`, and DEFAULT_TEMPLATES as the
+// final fallback.
 async function loadTemplates(): Promise<Record<string, EmailTemplate>> {
-  const { data } = await supabaseAdmin.from("email_templates").select("kind,subject,body");
-  const templates: Record<string, EmailTemplate> = { ...DEFAULT_TEMPLATES };
-  for (const row of data ?? []) {
-    templates[row.kind] = { subject: row.subject, body: row.body };
+  const { data } = await supabaseAdmin
+    .from("email_templates" as any)
+    .select("host_id,kind,subject,body");
+  const templates: Record<string, EmailTemplate> = {};
+  for (const kind of Object.keys(DEFAULT_TEMPLATES)) templates[`default:${kind}`] = DEFAULT_TEMPLATES[kind];
+  for (const row of (data ?? []) as unknown as { host_id: string | null; kind: string; subject: string; body: string }[]) {
+    templates[`${row.host_id ?? "default"}:${row.kind}`] = { subject: row.subject, body: row.body };
   }
   return templates;
+}
+
+function resolveTemplate(templates: Record<string, EmailTemplate>, hostId: string | null, kind: string): EmailTemplate {
+  return (
+    (hostId ? templates[`${hostId}:${kind}`] : undefined) ??
+    templates[`default:${kind}`] ??
+    { subject: `Update about {{webinar_title}}`, body: `Update about {{webinar_title}}.` }
+  );
 }
 
 async function sendOne(job: EmailJob, origin: string, templates: Record<string, EmailTemplate>): Promise<{ ok: boolean; error?: string }> {
@@ -39,12 +53,12 @@ async function sendOne(job: EmailJob, origin: string, templates: Record<string, 
 
   const supabase = supabaseAdmin;
   // Lookup webinar + occurrence for context
-  // Cast: mux_playback_id/youtube_url are missing from the stale generated types
-  // (same precedent as other newly-added columns in this codebase).
+  // Cast: mux_playback_id/youtube_url/host_id may be missing from the stale
+  // generated types (same precedent as other newly-added columns).
   const webinarRes = job.webinar_id
     ? await supabase
         .from("webinars")
-        .select("id,title,slug,duration_min,timezone,scheduled_at,mux_playback_id,youtube_url" as "id")
+        .select("id,title,slug,duration_min,timezone,scheduled_at,mux_playback_id,youtube_url,host_id" as "id")
         .eq("id", job.webinar_id)
         .maybeSingle()
     : { data: null };
@@ -57,6 +71,7 @@ async function sendOne(job: EmailJob, origin: string, templates: Record<string, 
     scheduled_at: string | null;
     mux_playback_id: string | null;
     youtube_url: string | null;
+    host_id: string;
   } | null;
   if (!webinar) return { ok: false, error: "webinar not found" };
 
@@ -82,7 +97,7 @@ async function sendOne(job: EmailJob, origin: string, templates: Record<string, 
 
   const tz = webinar.timezone || "UTC";
   const whenStr = whenIso ? formatDate(whenIso, tz) : "";
-  const template = templates[job.kind] ?? { subject: `Update about {{webinar_title}}`, body: `Update about {{webinar_title}}.` };
+  const template = resolveTemplate(templates, webinar.host_id, job.kind);
 
   // The follow-up (sent when a session ends) links to the replay page instead
   // of the now-dead live room, provided the webinar has a video to replay.

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, useRef } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/use-auth";
 import { sendCustomEmail } from "@/lib/custom-email.functions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -198,15 +199,22 @@ function draftFromTemplate(t: Template): Draft {
 
 function SequenceSection() {
   const qc = useQueryClient();
+  const { user } = useAuth();
+  const cols = "kind,label,subject,body,trigger,offset_seconds,enabled,sort_order,auto_enqueue,is_locked,updated_at";
   const { data: templates, isLoading } = useQuery({
-    queryKey: ["email-templates"],
+    queryKey: ["email-templates", user?.id],
+    enabled: !!user?.id,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("email_templates")
-        .select("kind,label,subject,body,trigger,offset_seconds,enabled,sort_order,auto_enqueue,is_locked,updated_at")
-        .order("sort_order");
+      const load = () => supabase.from("email_templates" as any).select(cols).eq("host_id", user!.id).order("sort_order");
+      let { data, error } = await load();
       if (error) throw error;
-      return data as Template[];
+      // First visit: copy the shared defaults into this host's own editable set.
+      if (!data || data.length === 0) {
+        await supabase.rpc("seed_email_templates_for_host" as any, { _host: user!.id });
+        ({ data, error } = await load());
+        if (error) throw error;
+      }
+      return data as unknown as Template[];
     },
   });
   const [editingKind, setEditingKind] = useState<string | null>(null);
@@ -262,7 +270,7 @@ function SequenceSection() {
                 : valueUnitToSeconds(draft.offsetValue, draft.offsetUnit),
             }),
       };
-      const { error } = await supabase.from("email_templates").update(update).eq("kind", t.kind);
+      const { error } = await supabase.from("email_templates" as any).update(update).eq("host_id", user!.id).eq("kind", t.kind);
       if (error) throw error;
       toast.success("Step saved.");
       setEditingKind(null);
@@ -281,7 +289,8 @@ function SequenceSection() {
     try {
       const kind = `custom_${draft.label.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40)}_${Date.now().toString(36)}`;
       const maxSort = templates?.reduce((m, t) => Math.max(m, t.sort_order), 0) ?? 0;
-      const { error } = await supabase.from("email_templates").insert({
+      const { error } = await supabase.from("email_templates" as any).insert({
+        host_id: user!.id,
         kind,
         label: draft.label.trim(),
         subject: draft.subject.trim(),
@@ -306,14 +315,14 @@ function SequenceSection() {
 
   async function remove(t: Template) {
     if (!confirm(`Remove the "${t.label ?? t.kind}" step from the sequence?`)) return;
-    const { error } = await supabase.from("email_templates").delete().eq("kind", t.kind);
+    const { error } = await supabase.from("email_templates" as any).delete().eq("host_id", user!.id).eq("kind", t.kind);
     if (error) return toast.error(error.message);
     toast.success("Step removed.");
     qc.invalidateQueries({ queryKey: ["email-templates"] });
   }
 
   async function toggleEnabled(t: Template) {
-    const { error } = await supabase.from("email_templates").update({ enabled: !t.enabled }).eq("kind", t.kind);
+    const { error } = await supabase.from("email_templates" as any).update({ enabled: !t.enabled }).eq("host_id", user!.id).eq("kind", t.kind);
     if (error) return toast.error(error.message);
     qc.invalidateQueries({ queryKey: ["email-templates"] });
   }

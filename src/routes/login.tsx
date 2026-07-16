@@ -66,6 +66,23 @@ function LoginPage() {
     }
   }
 
+  async function handleForgot() {
+    if (!email.trim()) return toast.error("Enter your email above first, then click Forgot password.");
+    setBusy(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: window.location.origin + "/reset-password",
+      });
+      if (error) throw error;
+      // Generic message regardless of whether the email exists (no account enumeration).
+      toast.success("If an account exists for that email, a reset link is on its way.");
+    } catch {
+      toast.success("If an account exists for that email, a reset link is on its way.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleGoogle() {
     setBusy(true);
     try {
@@ -126,7 +143,14 @@ function LoginPage() {
               <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="password">Password</Label>
+              <div className="flex items-center justify-between">
+                <Label htmlFor="password">Password</Label>
+                {!isSignup && (
+                  <button type="button" onClick={handleForgot} disabled={busy} className="text-xs text-muted-foreground hover:text-foreground hover:underline">
+                    Forgot password?
+                  </button>
+                )}
+              </div>
               <Input id="password" type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} />
             </div>
             <Button type="submit" disabled={busy} className="w-full bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">

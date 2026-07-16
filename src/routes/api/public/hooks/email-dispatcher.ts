@@ -137,13 +137,15 @@ export const Route = createFileRoute("/api/public/hooks/email-dispatcher")({
     handlers: {
       POST: async ({ request }) => {
         if (request.headers.get("x-cron-secret") !== process.env.CRON_SECRET) {
+          console.warn(`[auth-fail] email-dispatcher: bad cron secret from ${request.headers.get("x-forwarded-for") ?? "unknown"}`);
           return new Response("Unauthorized", { status: 401 });
         }
         const url = new URL(request.url);
         const origin = `${url.protocol}//${url.host}`;
         const result = await runEmailDispatcher(origin);
         if ("error" in result) {
-          return new Response(JSON.stringify(result), { status: 500 });
+          console.error("[email] dispatcher failed:", (result as { error: string }).error);
+          return new Response(JSON.stringify({ error: "Internal error" }), { status: 500 });
         }
         return Response.json(result);
       },

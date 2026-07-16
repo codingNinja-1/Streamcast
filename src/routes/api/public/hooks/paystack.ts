@@ -124,6 +124,7 @@ async function handlePaystackWebhook(request: Request) {
 
   const expected = crypto.createHmac("sha512", secret).update(rawBody).digest("hex");
   if (!signature || signature !== expected) {
+    console.warn(`[webhook-fail] paystack: invalid signature from ${request.headers.get("x-forwarded-for") ?? "unknown"}`);
     return new Response("Invalid signature", { status: 401 });
   }
 

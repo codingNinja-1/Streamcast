@@ -12,6 +12,7 @@ async function handleTick(request: Request) {
   const url = new URL(request.url);
   const secret = request.headers.get("x-cron-secret") ?? url.searchParams.get("secret");
   if (secret !== process.env.CRON_SECRET) {
+    console.warn(`[auth-fail] tick: bad cron secret from ${request.headers.get("x-forwarded-for") ?? "unknown"}`);
     return new Response("Unauthorized", { status: 401 });
   }
   const origin = `${url.protocol}//${url.host}`;

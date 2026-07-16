@@ -38,11 +38,13 @@ export const Route = createFileRoute("/api/public/hooks/scheduler")({
     handlers: {
       POST: async ({ request }) => {
         if (request.headers.get("x-cron-secret") !== process.env.CRON_SECRET) {
+          console.warn(`[auth-fail] scheduler: bad cron secret from ${request.headers.get("x-forwarded-for") ?? "unknown"}`);
           return new Response("Unauthorized", { status: 401 });
         }
         const result = await runScheduler();
         if ("error" in result) {
-          return new Response(JSON.stringify(result), { status: 500 });
+          console.error("[scheduler] run failed:", (result as { error: string }).error);
+          return new Response(JSON.stringify({ error: "Internal error" }), { status: 500 });
         }
         return Response.json(result);
       },

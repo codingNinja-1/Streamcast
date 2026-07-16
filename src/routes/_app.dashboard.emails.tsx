@@ -575,7 +575,7 @@ function EmailLog() {
               <div className="text-sm font-medium truncate">{open.preview_subject}</div>
               <Button size="sm" variant="ghost" onClick={() => setOpen(null)}>Close</Button>
             </div>
-            <iframe title="email preview" className="flex-1 bg-white" srcDoc={open.preview_html ?? ""} />
+            <iframe title="email preview" sandbox="allow-same-origin" className="flex-1 bg-white" srcDoc={open.preview_html ?? ""} />
           </div>
         </div>
       )}

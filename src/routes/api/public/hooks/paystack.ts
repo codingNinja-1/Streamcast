@@ -59,21 +59,27 @@ async function upsertForUser(userId: string, patch: Record<string, unknown>) {
 
 // Record revenue in our own ledger — Paystack's list API can't attribute
 // transactions to this app reliably. Reference is unique, so webhook retries
-// don't double-count.
-async function recordTransaction(evt: PaystackEvent, userId: string) {
-  if (!evt.data.reference || typeof evt.data.amount !== "number") return;
-  await supabaseAdmin.from("billing_transactions" as any).upsert(
-    {
-      reference: evt.data.reference,
-      user_id: userId,
-      customer_email: evt.data.customer?.email ?? null,
-      amount_kobo: evt.data.amount,
-      currency: evt.data.currency ?? "NGN",
-      channel: evt.data.channel ?? null,
-      paid_at: evt.data.paid_at ?? new Date().toISOString(),
-    },
-    { onConflict: "reference", ignoreDuplicates: true },
-  );
+// don't double-count. Returns true only when this reference was newly recorded
+// (not a retry), so callers can make side effects idempotent.
+async function recordTransaction(evt: PaystackEvent, userId: string): Promise<boolean> {
+  if (!evt.data.reference || typeof evt.data.amount !== "number") return false;
+  const { data } = await supabaseAdmin
+    .from("billing_transactions" as any)
+    .upsert(
+      {
+        reference: evt.data.reference,
+        user_id: userId,
+        customer_email: evt.data.customer?.email ?? null,
+        amount_kobo: evt.data.amount,
+        currency: evt.data.currency ?? "NGN",
+        channel: evt.data.channel ?? null,
+        paid_at: evt.data.paid_at ?? new Date().toISOString(),
+      },
+      { onConflict: "reference", ignoreDuplicates: true },
+    )
+    .select("reference");
+  // ignoreDuplicates returns the inserted rows; empty array means it was a retry.
+  return Array.isArray(data) && data.length > 0;
 }
 
 async function routeEvent(evt: PaystackEvent) {
@@ -87,8 +93,12 @@ async function routeEvent(evt: PaystackEvent) {
         const webinarId = evt.data.metadata.webinar_id;
         const qty = Number(evt.data.metadata.quantity);
         if (webinarId && Number.isFinite(qty) && qty > 0) {
-          await supabaseAdmin.rpc("add_simulated_viewers" as any, { _webinar_id: webinarId, _qty: Math.floor(qty) });
-          await recordTransaction(evt, userId);
+          // Record first; only increment the pool when this is a NEW reference,
+          // so Paystack webhook retries don't grant the viewers twice.
+          const isNew = await recordTransaction(evt, userId);
+          if (isNew) {
+            await supabaseAdmin.rpc("add_simulated_viewers" as any, { _webinar_id: webinarId, _qty: Math.floor(qty) });
+          }
         }
         return;
       }

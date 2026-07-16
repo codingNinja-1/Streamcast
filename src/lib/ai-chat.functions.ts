@@ -126,8 +126,17 @@ async function generateChunk(opts: {
   hasTranscript: boolean;
   targetCount: number;
   recentNames: string[];
+  country: string | null;
 }): Promise<GeneratedMessage[]> {
   if (opts.targetCount <= 0 || !opts.contentBlock.trim()) return [];
+
+  const hasCountry = !!opts.country && opts.country !== "International mix";
+  const nameRule = hasCountry
+    ? `Use authentic first names that are common and realistic for people from ${opts.country}. Draw naturally from that country's real naming traditions across its major ethnic and regional groups. Do NOT default to generic American/Western names (Emily, Liam, Ava, Noah, Sophia, Sarah) unless those names are genuinely common in ${opts.country}.`
+    : `Use a diverse international mix of realistic first names from around the world — not predominantly American/Western.`;
+  const toneRule = hasCountry
+    ? `Mix types: quick reactions, questions, "taking notes 📝", agreement, brief personal comments. A little local conversational flavour appropriate to ${opts.country} is fine, but keep most messages clear and standard.`
+    : `Mix types: quick reactions, questions, "taking notes 📝", agreement, brief personal comments.`;
 
   const prompt = `You are generating realistic audience chat messages for a webinar replay system.
 
@@ -148,14 +157,14 @@ DISTRIBUTION RULES:
 
 CONTENT RULES:
 1. Tightly correlate each message's content and timing to what's being said at that exact moment in the segment above — react to the specific point being made, not generic filler
-2. Use authentic NIGERIAN first names — a natural mix across Yoruba (e.g. Tunde, Bimpe, Segun, Yemi, Folake, Kunle, Ayodele), Igbo (e.g. Chidi, Ngozi, Emeka, Chioma, Ifeoma, Obinna, Adaeze), and Hausa/northern (e.g. Aisha, Musa, Ibrahim, Fatima, Amina, Sani), plus some English names Nigerians commonly use (e.g. Blessing, Grace, Emmanuel, Victor, Precious, David). Do NOT use typical American/Western names like Emily, Liam, Ava, Noah, Sophia, Sarah. Avoid reusing: ${opts.recentNames.join(", ") || "(none yet)"}
-3. Mix types: quick reactions, questions, "taking notes 📝", agreement, brief personal comments. A little Nigerian conversational flavor is fine (e.g. "this is so on point", "wetin I dey wait for") but keep most messages clear and standard.
+2. ${nameRule} Avoid reusing: ${opts.recentNames.join(", ") || "(none yet)"}
+3. ${toneRule}
 4. Keep messages 2-15 words, casual tone
 5. video_offset_seconds must be an integer between ${opts.chunkFrom} and ${opts.chunkTo}
 
 Respond with ONLY a valid JSON array, no markdown, no explanation:
 [
-  { "display_name": "Chidi", "body": "this is exactly what I needed", "video_offset_seconds": ${opts.chunkFrom + 5} },
+  { "display_name": "Alex", "body": "this is exactly what I needed", "video_offset_seconds": ${opts.chunkFrom + 5} },
   ...
 ]`;
 
@@ -197,6 +206,7 @@ export const generateAiChat = createServerFn({ method: "POST" })
       transcriptCues: z.array(TranscriptCueSchema).optional(),
       durationMinutes: z.number().min(1).max(240),
       webinarTitle: z.string(),
+      country: z.string().max(60).optional(),
     }).refine((d) => !!d.script?.trim() || !!d.transcriptCues?.length, {
       message: "Either a script or a transcript is required",
     }).parse(data)
@@ -230,6 +240,7 @@ export const generateAiChat = createServerFn({ method: "POST" })
         hasTranscript,
         targetCount,
         recentNames: recentNames.slice(-USED_NAMES_WINDOW),
+        country: data.country ?? null,
       });
       recentNames.push(...msgs.map((m) => m.display_name));
       return msgs;

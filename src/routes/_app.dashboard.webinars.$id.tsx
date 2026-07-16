@@ -7,6 +7,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { StatusBadge, formatScheduled } from "@/components/webinar-status";
 import { ShareButton } from "@/components/share-button";
 import { parseYouTubeId } from "@/lib/youtube";
@@ -149,8 +150,23 @@ function RecordingsSection({ webinarId }: { webinarId: string }) {
   );
 }
 
-function AiChatSection({ webinarId, title, durationMin, muxAssetId }: { webinarId: string; title: string; durationMin: number; muxAssetId: string | null }) {
+const CHAT_COUNTRIES = [
+  "International mix",
+  "Nigeria", "Ghana", "Kenya", "South Africa", "Egypt",
+  "United States", "United Kingdom", "Canada", "Australia",
+  "India", "Pakistan", "Philippines", "Indonesia",
+  "United Arab Emirates", "Brazil", "Mexico", "Germany", "France",
+];
+
+function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCountry }: { webinarId: string; title: string; durationMin: number; muxAssetId: string | null; initialCountry: string | null }) {
   const { isPro, isLoading: planLoading } = useUserPlan();
+  const [country, setCountry] = useState(initialCountry || "International mix");
+
+  async function handleCountryChange(value: string) {
+    setCountry(value);
+    // Persist per-webinar so the audience locale is remembered across generations.
+    await supabase.from("webinars").update({ chat_country: value } as any).eq("id", webinarId);
+  }
   const generate = useServerFn(generateAiChat);
   const extract = useServerFn(extractScriptText);
   const fetchTranscript = useServerFn(getMuxTranscript);
@@ -242,8 +258,8 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId }: { webinarI
       if (!accessToken) throw new Error("Not signed in");
       const msgs = await generate({
         data: transcriptCues
-          ? { webinarId, accessToken, transcriptCues, durationMinutes: durationMin, webinarTitle: title }
-          : { webinarId, accessToken, script, durationMinutes: durationMin, webinarTitle: title },
+          ? { webinarId, accessToken, transcriptCues, durationMinutes: durationMin, webinarTitle: title, country }
+          : { webinarId, accessToken, script, durationMinutes: durationMin, webinarTitle: title, country },
       });
       setPreview(msgs);
       toast.success(`${msgs.length} messages generated — review and save.`);
@@ -387,6 +403,21 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId }: { webinarI
             </div>
           </>
         )}
+
+        <div className="space-y-1.5">
+          <Label className="text-sm">Audience country</Label>
+          <Select value={country} onValueChange={handleCountryChange}>
+            <SelectTrigger className="w-full sm:w-64">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {CHAT_COUNTRIES.map((c) => (
+                <SelectItem key={c} value={c}>{c}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">Chat participants get realistic first names from this country.</p>
+        </div>
 
         <p className="text-xs text-muted-foreground">
           Generates a constantly rolling chat — roughly one message every 3 seconds, tightly correlated to
@@ -838,7 +869,7 @@ function WebinarDetail() {
           <EmbedSection slug={webinar.slug} />
 
           {/* AI Chat */}
-          <AiChatSection webinarId={webinar.id} title={webinar.title} durationMin={webinar.duration_min} muxAssetId={(webinar as any).mux_asset_id ?? null} />
+          <AiChatSection webinarId={webinar.id} title={webinar.title} durationMin={webinar.duration_min} muxAssetId={(webinar as any).mux_asset_id ?? null} initialCountry={(webinar as any).chat_country ?? null} />
 
           {/* Recordings */}
           <RecordingsSection webinarId={webinar.id} />

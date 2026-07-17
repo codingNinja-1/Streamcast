@@ -88,8 +88,44 @@ const EDGE_BUFFER_SECONDS = 30;
 // Each chunk gets its own AI call so messages stay correlated to that segment's
 // content — keeps the per-call output small enough to be reliable.
 const CHUNK_SECONDS = 150;
-const CHUNK_CONCURRENCY = 4;
+// Groq's free tier has a tokens-per-minute cap; firing every chunk at once got
+// most of them 429'd (silently dropped). Keep concurrency low and retry 429s.
+const CHUNK_CONCURRENCY = 2;
 const USED_NAMES_WINDOW = 6;
+const MAX_RETRIES_429 = 6;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Calls Groq, retrying on 429 (respecting Retry-After) so rate-limited chunks
+// eventually go through instead of vanishing. Returns null only after giving up.
+async function groqChat(prompt: string): Promise<string | null> {
+  for (let attempt = 0; attempt <= MAX_RETRIES_429; attempt++) {
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${process.env.GROQ_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "llama-3.3-70b-versatile",
+        max_tokens: 2048,
+        messages: [{ role: "user", content: prompt }],
+      }),
+    });
+
+    if (res.status === 429 && attempt < MAX_RETRIES_429) {
+      const retryAfter = Number(res.headers.get("retry-after"));
+      const waitMs = (Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 2 ** attempt) * 1000;
+      await sleep(waitMs + Math.floor((attempt * 137) % 500)); // small deterministic jitter
+      continue;
+    }
+    if (!res.ok) return null;
+
+    const json = (await res.json()) as { choices?: { message: { content: string } }[] };
+    return json.choices?.[0]?.message?.content ?? null;
+  }
+  return null;
+}
 
 async function runWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
   const results: R[] = new Array(items.length);
@@ -127,8 +163,8 @@ async function generateChunk(opts: {
   targetCount: number;
   recentNames: string[];
   country: string | null;
-}): Promise<GeneratedMessage[]> {
-  if (opts.targetCount <= 0 || !opts.contentBlock.trim()) return [];
+}): Promise<{ messages: GeneratedMessage[]; ok: boolean }> {
+  if (opts.targetCount <= 0 || !opts.contentBlock.trim()) return { messages: [], ok: true };
 
   const hasCountry = !!opts.country && opts.country !== "International mix";
   const nameRule = hasCountry
@@ -168,32 +204,20 @@ Respond with ONLY a valid JSON array, no markdown, no explanation:
   ...
 ]`;
 
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${process.env.GROQ_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      model: "llama-3.3-70b-versatile",
-      max_tokens: 4096,
-      messages: [{ role: "user", content: prompt }],
-    }),
-  });
-
-  if (!res.ok) return [];
+  const content = await groqChat(prompt);
+  if (content == null) return { messages: [], ok: false }; // rate-limited/failed after retries
 
   try {
-    const json = await res.json() as { choices: { message: { content: string } }[] };
-    const raw = json.choices[0].message.content.trim();
+    const raw = content.trim();
     const jsonStr = raw.startsWith("[") ? raw : raw.slice(raw.indexOf("["), raw.lastIndexOf("]") + 1);
     const messages: GeneratedMessage[] = JSON.parse(jsonStr);
-    return messages
+    const cleaned = messages
       .filter((m) => m.display_name && m.body && typeof m.video_offset_seconds === "number")
       .map((m) => ({ ...m, video_offset_seconds: Math.floor(m.video_offset_seconds) }))
       .filter((m) => m.video_offset_seconds >= opts.chunkFrom && m.video_offset_seconds <= opts.chunkTo);
+    return { messages: cleaned, ok: true };
   } catch {
-    return [];
+    return { messages: [], ok: false }; // unparseable response
   }
 }
 
@@ -217,7 +241,7 @@ export const generateAiChat = createServerFn({ method: "POST" })
     const durationSeconds = data.durationMinutes * 60;
     const from = EDGE_BUFFER_SECONDS;
     const to = durationSeconds - EDGE_BUFFER_SECONDS;
-    if (to <= from) return [];
+    if (to <= from) return { messages: [], totalChunks: 0, failedChunks: 0 };
 
     const hasTranscript = !!data.transcriptCues?.length;
 
@@ -232,7 +256,7 @@ export const generateAiChat = createServerFn({ method: "POST" })
         ? formatTranscriptSlice(data.transcriptCues!, chunk.from, chunk.to)
         : sliceScriptByProportion(data.script!, chunk.from, chunk.to, durationSeconds);
       const targetCount = Math.max(1, Math.round((chunk.to - chunk.from) / TARGET_INTERVAL_SECONDS));
-      const msgs = await generateChunk({
+      const r = await generateChunk({
         webinarTitle: data.webinarTitle,
         chunkFrom: chunk.from,
         chunkTo: chunk.to,
@@ -242,19 +266,20 @@ export const generateAiChat = createServerFn({ method: "POST" })
         recentNames: recentNames.slice(-USED_NAMES_WINDOW),
         country: data.country ?? null,
       });
-      recentNames.push(...msgs.map((m) => m.display_name));
-      return msgs;
+      recentNames.push(...r.messages.map((m) => m.display_name));
+      return r;
     });
 
-    const all = chunkResults.flat().sort((a, b) => a.video_offset_seconds - b.video_offset_seconds);
+    const failedChunks = chunkResults.filter((r) => !r.ok).length;
+    const all = chunkResults.flatMap((r) => r.messages).sort((a, b) => a.video_offset_seconds - b.video_offset_seconds);
 
     // Enforce a minimum 1s gap globally (chunk boundaries can otherwise collide)
-    const result: GeneratedMessage[] = [];
+    const messages: GeneratedMessage[] = [];
     for (const m of all) {
-      const prev = result[result.length - 1];
+      const prev = messages[messages.length - 1];
       if (!prev || m.video_offset_seconds - prev.video_offset_seconds >= 1) {
-        result.push(m);
+        messages.push(m);
       }
     }
-    return result;
+    return { messages, totalChunks: chunks.length, failedChunks };
   });

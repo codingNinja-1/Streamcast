@@ -257,13 +257,19 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
       const { data: sess } = await supabase.auth.getSession();
       const accessToken = sess.session?.access_token;
       if (!accessToken) throw new Error("Not signed in");
-      const msgs = await generate({
+      const res = await generate({
         data: transcriptCues
           ? { webinarId, accessToken, transcriptCues, durationMinutes: durationMin, webinarTitle: title, country }
           : { webinarId, accessToken, script, durationMinutes: durationMin, webinarTitle: title, country },
       });
-      setPreview(msgs);
-      toast.success(`${msgs.length} messages generated — review and save.`);
+      setPreview(res.messages);
+      if (res.failedChunks > 0) {
+        toast.warning(
+          `${res.messages.length} messages generated, but ${res.failedChunks} of ${res.totalChunks} segments were rate-limited. Click Generate again in a minute to fill the rest.`,
+        );
+      } else {
+        toast.success(`${res.messages.length} messages generated — review and save.`);
+      }
     } catch (err) {
       toast.error((err as Error).message);
     } finally {

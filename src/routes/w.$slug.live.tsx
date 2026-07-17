@@ -63,7 +63,7 @@ function AttendeeLive() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("webinars")
-        .select("id,title,slug,status,youtube_url,mux_playback_id,live_started_at,is_automated,host_id,pay_button_url,pay_button_label,pay_button_enabled,simulated_viewers")
+        .select("id,title,slug,status,youtube_url,mux_playback_id,live_started_at,is_automated,host_id,pay_button_url,pay_button_label,pay_button_enabled,pay_button_auto_minutes,simulated_viewers")
         .eq("slug", slug)
         .maybeSingle();
       if (error) throw error;
@@ -279,6 +279,17 @@ function AttendeeLive() {
     ? !!liveOccToPlay
     : webinar?.status === "live");
 
+  // Show the Pay Now button when the host has it enabled OR the auto-show time
+  // has elapsed. The auto-show is computed here (client-side, from elapsed video
+  // time) so it works on automated webinars where no host studio is open to
+  // flip the enabled flag.
+  const payAutoMinutes = (webinar as any)?.pay_button_auto_minutes as number | null | undefined;
+  const payAutoReached = payAutoMinutes != null && videoTime != null && videoTime >= payAutoMinutes * 60;
+  const showPayButton =
+    isSessionLive &&
+    !!(webinar as any)?.pay_button_url &&
+    (!!(webinar as any)?.pay_button_enabled || payAutoReached);
+
   const viewerCount = useViewerCount(webinar?.id, isSessionLive);
   // Paid simulated-viewer boost layered on top of the real presence count.
   const displayViewers = viewerCount + simulatedViewerCount(
@@ -419,7 +430,7 @@ function AttendeeLive() {
           {!isLoading && !error && !webinar?.is_automated && !isSimulated && data && (
             <JoinGateLiveStage url={data.url} token={data.token} title={data.title ?? title ?? ""} />
           )}
-          {isSessionLive && (webinar as any)?.pay_button_enabled && (webinar as any)?.pay_button_url && (
+          {showPayButton && (
             <a
               href={/^https?:\/\//i.test((webinar as any).pay_button_url) ? (webinar as any).pay_button_url : `https://${(webinar as any).pay_button_url}`}
               target="_blank"

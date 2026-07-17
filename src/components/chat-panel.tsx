@@ -3,6 +3,10 @@ import { Send } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
+// How long to hold a replay chat message back after its recorded moment, so
+// reactions trail the content like real viewers instead of appearing early.
+const REACTION_DELAY_SECONDS = 5;
+
 type Message = {
   id: number;
   display_name: string;
@@ -76,10 +80,13 @@ export function ChatPanel({
   }, [webinarId, since, videoTime == null]);
 
   // Video mode: reveal only messages that have a recorded offset and have been "reached" by the video.
+  // A small reaction delay holds each message back a few seconds so reactions
+  // trail the content (like real viewers who react AFTER hearing something)
+  // instead of appearing ahead of the point being made.
   // Pre-show (videoTime=null, no since): show nothing — video hasn't started.
   // Non-simulated live (since set, videoTime=null): show all (already filtered by since in query).
   const visibleMessages = videoTime != null
-    ? messages.filter((m) => m.video_offset_seconds != null && m.video_offset_seconds <= videoTime)
+    ? messages.filter((m) => m.video_offset_seconds != null && m.video_offset_seconds + REACTION_DELAY_SECONDS <= videoTime)
     : since
     ? messages
     : [];

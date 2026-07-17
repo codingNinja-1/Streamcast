@@ -186,8 +186,21 @@ function AttendeeLive() {
   const isYouTube = !isMux && !!webinar?.youtube_url;
   const isSimulated = isMux || isYouTube;
 
-  // The live occurrence to play — prefer the attendee's specific one if live, otherwise any live occurrence
-  const liveOccToPlay = (regInfo?.status === "live" ? regInfo : null) ?? liveOccurrence ?? null;
+  // Which occurrence to play. An attendee who joined via a registration token
+  // is pinned to THEIR OWN slot — they wait for it and are never dropped into
+  // an earlier showing that happens to be live. Only token-less viewers fall
+  // back to whatever occurrence is currently live.
+  const hasOwnOccurrence = !!t && !!webinar?.is_automated;
+  const liveOccToPlay = hasOwnOccurrence
+    ? (regInfo?.status === "live" ? regInfo : null)
+    : (liveOccurrence ?? null);
+
+  // Which occurrence the pre-show countdown targets (and may client-side start).
+  // Token holders wait for THEIR slot; token-less viewers wait for the webinar's
+  // next scheduled occurrence.
+  const awaitOccurrence = hasOwnOccurrence
+    ? (regInfo && regInfo.status === "scheduled" ? { id: regInfo.id, starts_at: regInfo.starts_at } : null)
+    : (nextOccurrence ?? null);
 
   // Hard ceiling — if the video's own end-of-playback event never fires (shorter
   // video than the scheduled slot, missed postMessage event, etc.) force the
@@ -209,13 +222,13 @@ function AttendeeLive() {
   const [countdown, setCountdown] = useState("--:--:--");
   const startTriggeredRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!nextOccurrence?.starts_at || !nextOccurrence?.id) return;
+    if (!awaitOccurrence?.starts_at || !awaitOccurrence?.id) return;
     let fastPollIv: ReturnType<typeof setInterval> | null = null;
 
     const triggerStart = async () => {
-      if (startTriggeredRef.current === nextOccurrence.id) return;
-      startTriggeredRef.current = nextOccurrence.id;
-      await supabase.rpc("start_occurrence", { _occurrence_id: nextOccurrence.id });
+      if (startTriggeredRef.current === awaitOccurrence.id) return;
+      startTriggeredRef.current = awaitOccurrence.id;
+      await supabase.rpc("start_occurrence", { _occurrence_id: awaitOccurrence.id });
       // Immediately invalidate so the modal disappears without waiting 10s
       qc.invalidateQueries({ queryKey: ["live-occ-anon", webinar?.id] });
       qc.invalidateQueries({ queryKey: ["next-occ", webinar?.id] });
@@ -228,7 +241,7 @@ function AttendeeLive() {
     };
 
     const tick = () => {
-      const ms = new Date(nextOccurrence.starts_at).getTime() - Date.now();
+      const ms = new Date(awaitOccurrence.starts_at).getTime() - Date.now();
       if (ms <= 0) {
         setCountdown("00:00:00");
         triggerStart();
@@ -245,7 +258,7 @@ function AttendeeLive() {
       clearInterval(iv);
       if (fastPollIv) clearInterval(fastPollIv);
     };
-  }, [nextOccurrence?.id, nextOccurrence?.starts_at]);
+  }, [awaitOccurrence?.id, awaitOccurrence?.starts_at]);
 
   // Only use live_started_at when the occurrence is actually live
   const liveStartedAt =
@@ -365,12 +378,12 @@ function AttendeeLive() {
               {!liveOccToPlay && !sessionEnded && !loadingLiveOcc && (
                 <div className="absolute inset-0 z-30 flex items-center justify-center bg-background/80 backdrop-blur-sm">
                   <div className="mx-4 w-full max-w-sm rounded-2xl border border-border bg-card p-8 text-center shadow-2xl">
-                    {nextOccurrence ? (
+                    {awaitOccurrence ? (
                       <>
-                        <div className="text-xs font-medium uppercase tracking-widest text-muted-foreground">Next session starts in</div>
+                        <div className="text-xs font-medium uppercase tracking-widest text-muted-foreground">{hasOwnOccurrence ? "Your session starts in" : "Next session starts in"}</div>
                         <div className="mt-4 font-mono text-5xl font-bold tracking-tight text-primary">{countdown}</div>
                         <div className="mt-3 text-sm text-muted-foreground">
-                          {new Date(nextOccurrence.starts_at).toLocaleString(undefined, {
+                          {new Date(awaitOccurrence.starts_at).toLocaleString(undefined, {
                             weekday: "short", month: "short", day: "numeric",
                             hour: "2-digit", minute: "2-digit",
                           })}

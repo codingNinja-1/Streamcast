@@ -67,9 +67,15 @@ export const getBillingOverview = createServerFn({ method: "POST" })
       channel: t.channel,
     }));
 
+    // Lightweight time-series for the revenue trend chart (paid_at + amount only).
+    const series = ledger
+      .filter((t) => t.paid_at)
+      .map((t) => ({ paidAt: t.paid_at as string, amountKobo: t.amount_kobo }));
+
     return {
       totalTransactions: ledger.length,
       totalVolumeKobo,
       transactions,
+      series,
     };
   });

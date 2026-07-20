@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote } from "lucide-react";
+import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -89,7 +89,7 @@ function AdminPage() {
     queryFn: async () => {
       const [webinarsRes, profilesRes, registrationsRes, occurrencesRes, emailJobsRes] = await Promise.all([
         supabase.from("webinars").select("id,title,status,host_id,is_automated,scheduled_at,created_at").order("created_at", { ascending: false }),
-        supabase.from("profiles").select("id,display_name"),
+        supabase.from("profiles").select("id,display_name,created_at"),
         supabase.from("registrations").select("id,webinar_id"),
         supabase.from("webinar_occurrences").select("id,webinar_id,starts_at,status").in("status", ["live", "scheduled"]),
         supabase.from("email_jobs").select("id,kind,to_email,send_at,sent_at,error,attempts").order("send_at", { ascending: false }).limit(500),
@@ -160,6 +160,41 @@ function AdminPage() {
   const filteredEmails =
     emailFilter === "pending" ? pendingEmails : emailFilter === "sent" ? sentEmails : emailFilter === "failed" ? failedEmails : [];
 
+  // ── Launch funnel (activation) ──
+  const activeSubs = (subscriptions ?? []).filter((s) => s.status === "active" || s.status === "non_renewing");
+  const hostsWithWebinar = new Set(webinars.map((w) => w.host_id)).size;
+  const webinarHost = new Map(webinars.map((w) => [w.id, w.host_id]));
+  const hostsWithReg = new Set(
+    registrations.map((r) => webinarHost.get(r.webinar_id)).filter(Boolean),
+  ).size;
+  const funnel = [
+    { label: "Signed up", value: profiles.length },
+    { label: "Created a webinar", value: hostsWithWebinar },
+    { label: "Captured a registrant", value: hostsWithReg },
+    { label: "Converted to Pro", value: activeSubs.length },
+  ];
+
+  // ── Weekly trends (last 8 weeks, oldest → newest) ──
+  const WEEKS = 8;
+  const WEEK_MS = 7 * 24 * 3600 * 1000;
+  const nowMs = Date.now();
+  const weeklyBuckets = (items: { t: number; v: number }[]) => {
+    const buckets = Array.from({ length: WEEKS }, () => 0);
+    for (const it of items) {
+      const idx = WEEKS - 1 - Math.floor((nowMs - it.t) / WEEK_MS);
+      if (idx >= 0 && idx < WEEKS) buckets[idx] += it.v;
+    }
+    return buckets;
+  };
+  const signupWeeks = weeklyBuckets(
+    profiles
+      .filter((p) => (p as any).created_at)
+      .map((p) => ({ t: new Date((p as any).created_at).getTime(), v: 1 })),
+  );
+  const revenueWeeks = weeklyBuckets(
+    (billing?.series ?? []).map((s) => ({ t: new Date(s.paidAt).getTime(), v: s.amountKobo })),
+  );
+
   return (
     <div className="mx-auto max-w-6xl p-6 md:p-10">
       <div className="mb-8">
@@ -173,6 +208,44 @@ function AdminPage() {
         <StatCard icon={<Users className="h-3.5 w-3.5" />} label="Hosts" value={profiles.length} />
         <StatCard icon={<Users className="h-3.5 w-3.5" />} label="Registrations" value={registrations.length} />
         <StatCard icon={<Radio className="h-3.5 w-3.5" />} label="Live right now" value={liveNowCount} highlight={liveNowCount > 0} />
+      </div>
+
+      {/* Launch funnel + trends */}
+      <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><TrendingUp className="h-4 w-4" /> Launch metrics</h2>
+      <div className="mb-8 grid gap-4 md:grid-cols-2">
+        {/* Activation funnel */}
+        <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+          <div className="mb-4 text-xs font-medium uppercase tracking-wide text-muted-foreground">Activation funnel</div>
+          <div className="space-y-3">
+            {funnel.map((stage, i) => {
+              const pctOfTop = funnel[0].value > 0 ? (stage.value / funnel[0].value) * 100 : 0;
+              const prev = i > 0 ? funnel[i - 1].value : null;
+              const conv = prev && prev > 0 ? Math.round((stage.value / prev) * 100) : null;
+              return (
+                <div key={stage.label}>
+                  <div className="mb-1 flex items-center justify-between text-sm">
+                    <span>{stage.label}</span>
+                    <span className="tabular-nums">
+                      <span className="font-semibold">{stage.value}</span>
+                      {conv != null && <span className="ml-2 text-xs text-muted-foreground">{conv}%</span>}
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                    <div className="h-full rounded-full bg-gradient-primary" style={{ width: `${Math.max(pctOfTop, stage.value > 0 ? 4 : 0)}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Weekly trends */}
+        <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+          <WeeklyBars title="New signups · last 8 weeks" values={signupWeeks} format={(v) => String(v)} />
+          <div className="mt-5 border-t border-border pt-4">
+            <WeeklyBars title="Revenue · last 8 weeks" values={revenueWeeks} format={(v) => (v ? naira(v) : "₦0")} />
+          </div>
+        </div>
       </div>
 
       {/* Health warnings */}
@@ -391,5 +464,34 @@ function StatCard({ icon, label, value, highlight, danger, selected, onClick }: 
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">{icon}{label}</div>
       <div className={`mt-1.5 text-2xl font-semibold ${highlight ? (danger ? "text-destructive" : "text-emerald-400") : ""}`}>{value}</div>
     </Tag>
+  );
+}
+
+function WeeklyBars({ title, values, format }: { title: string; values: number[]; format: (v: number) => string }) {
+  const max = Math.max(1, ...values);
+  const total = values.reduce((a, b) => a + b, 0);
+  const last = values[values.length - 1] ?? 0;
+  return (
+    <div>
+      <div className="mb-2 flex items-baseline justify-between">
+        <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</span>
+        <span className="text-xs text-muted-foreground">this week <span className="font-semibold text-foreground">{format(last)}</span></span>
+      </div>
+      <div className="flex h-20 items-end gap-1.5">
+        {values.map((v, i) => (
+          <div
+            key={i}
+            title={format(v)}
+            className={`flex-1 rounded-t ${i === values.length - 1 ? "bg-primary" : "bg-primary/35"}`}
+            style={{ height: `${Math.max((v / max) * 100, v > 0 ? 6 : 2)}%` }}
+          />
+        ))}
+      </div>
+      <div className="mt-1.5 flex justify-between text-[10px] text-muted-foreground">
+        <span>8 wks ago</span>
+        <span>total {format(total)}</span>
+        <span>now</span>
+      </div>
+    </div>
   );
 }

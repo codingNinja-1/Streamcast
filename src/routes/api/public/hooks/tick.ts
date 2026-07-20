@@ -15,7 +15,10 @@ async function handleTick(request: Request) {
     console.warn(`[auth-fail] tick: bad cron secret from ${request.headers.get("x-forwarded-for") ?? "unknown"}`);
     return new Response("Unauthorized", { status: 401 });
   }
-  const origin = `${url.protocol}//${url.host}`;
+  // Build email links from the canonical branded domain (PUBLIC_ORIGIN) rather
+  // than whatever host the cron pinger happened to hit, so links are always
+  // https://everconvo.com regardless of which URL triggered the tick.
+  const origin = process.env.PUBLIC_ORIGIN ?? `${url.protocol}//${url.host}`;
   const scheduler = await runScheduler();
   const email = await runEmailDispatcher(origin);
   const cleanup = await runRecordingCleanup();

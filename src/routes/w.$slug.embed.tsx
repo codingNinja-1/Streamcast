@@ -235,7 +235,7 @@ function EmbedForm() {
             rel="noreferrer"
             className="hover:underline"
           >
-            Streamcast
+            Convo
           </a>
         </p>
       </div>

@@ -73,13 +73,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Streamcast" },
+      { title: "Convo" },
       { name: "description", content: "LiveStream Studio is a scalable webinar platform for hosting and managing live online events." },
-      { property: "og:title", content: "Streamcast" },
+      { property: "og:title", content: "Convo" },
       { property: "og:description", content: "LiveStream Studio is a scalable webinar platform for hosting and managing live online events." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
-      { name: "twitter:title", content: "Streamcast" },
+      { name: "twitter:title", content: "Convo" },
       { name: "twitter:description", content: "LiveStream Studio is a scalable webinar platform for hosting and managing live online events." },
     ],
     links: [

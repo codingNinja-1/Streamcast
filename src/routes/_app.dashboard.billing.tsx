@@ -15,7 +15,7 @@ const search = z.object({ checkout: z.enum(["success"]).optional() });
 
 export const Route = createFileRoute("/_app/dashboard/billing")({
   validateSearch: search,
-  head: () => ({ meta: [{ title: "Billing — Streamcast" }] }),
+  head: () => ({ meta: [{ title: "Billing — Convo" }] }),
   component: BillingPage,
 });
 
@@ -103,7 +103,7 @@ function BillingPage() {
     <div className="mx-auto max-w-3xl p-6 md:p-10">
       <div className="mb-8">
         <h1 className="text-3xl font-semibold tracking-tight">Billing</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Manage your Streamcast plan.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Manage your Convo plan.</p>
       </div>
 
       {checkout === "success" && sub?.status !== "active" && pollCount > 0 && (

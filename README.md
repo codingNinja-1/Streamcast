@@ -1,4 +1,4 @@
-# Streamcast
+# Convo
 
 A live / automated / hybrid **webinar platform**. Hosts create webinars, capture
 registrants, broadcast (live WebRTC, pre-recorded video, or YouTube), engage
@@ -27,8 +27,8 @@ Storage), LiveKit, Mux, Paystack, Groq, and SMTP email. Deployed on Vercel.
 ## 1. Clone & install
 
 ```bash
-git clone https://github.com/codingNinja-1/Streamcast.git
-cd Streamcast/livestream-studio-main
+git clone https://github.com/codingNinja-1/Convo.git
+cd Convo/livestream-studio-main
 npm install
 ```
 

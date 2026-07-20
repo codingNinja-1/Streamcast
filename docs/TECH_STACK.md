@@ -1,4 +1,4 @@
-# Streamcast — Tech Stack
+# Convo — Tech Stack
 
 A live / automated / hybrid webinar platform. Hosts create webinars, capture
 registrants, broadcast (live WebRTC, pre-recorded video, or YouTube), engage

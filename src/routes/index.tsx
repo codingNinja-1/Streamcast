@@ -5,9 +5,9 @@ import { Button } from "@/components/ui/button";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Streamcast — Run live webinars that convert" },
+      { title: "Convo — Run live webinars that convert" },
       { name: "description", content: "A modern webinar platform with live streaming, real-time chat, polls, Q&A, and automated reminders. Built for creators, marketers, and SaaS teams." },
-      { property: "og:title", content: "Streamcast — Live webinars done right" },
+      { property: "og:title", content: "Convo — Live webinars done right" },
       { property: "og:description", content: "Live streaming, real-time chat, polls, Q&A, and automated reminders." },
     ],
   }),
@@ -22,7 +22,7 @@ function Landing() {
           <div className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-primary shadow-glow">
             <Video className="h-4 w-4 text-primary-foreground" />
           </div>
-          <span className="text-lg font-semibold">Streamcast</span>
+          <span className="text-lg font-semibold">Convo</span>
         </Link>
         <nav className="flex items-center gap-2">
           <Link to="/login"><Button variant="ghost" size="sm">Sign in</Button></Link>
@@ -86,7 +86,7 @@ function Landing() {
       </section>
 
       <footer className="border-t border-border py-8 text-center text-xs text-muted-foreground">
-        © {new Date().getFullYear()} Streamcast
+        © {new Date().getFullYear()} Convo
       </footer>
     </div>
   );

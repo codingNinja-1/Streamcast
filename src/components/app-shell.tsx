@@ -42,7 +42,7 @@ export function AppShell() {
           <div className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-primary shadow-glow">
             <Video className="h-4 w-4 text-primary-foreground" />
           </div>
-          <span className="text-lg font-semibold tracking-tight">Streamcast</span>
+          <span className="text-lg font-semibold tracking-tight">Convo</span>
         </Link>
         <nav className="flex flex-1 flex-col gap-1">
           <NavItem to="/dashboard" icon={<LayoutDashboard className="h-4 w-4" />} label="Webinars" />
@@ -62,7 +62,7 @@ export function AppShell() {
           <div className="grid h-7 w-7 place-items-center rounded-lg bg-gradient-primary shadow-glow">
             <Video className="h-3.5 w-3.5 text-primary-foreground" />
           </div>
-          <span className="text-base font-semibold tracking-tight">Streamcast</span>
+          <span className="text-base font-semibold tracking-tight">Convo</span>
         </Link>
         <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground" onClick={signOut}>
           <LogOut className="h-4 w-4" />

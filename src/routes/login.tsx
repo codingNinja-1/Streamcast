@@ -18,8 +18,8 @@ export const Route = createFileRoute("/login")({
   validateSearch: search,
   head: () => ({
     meta: [
-      { title: "Sign in — Streamcast" },
-      { name: "description", content: "Sign in to your Streamcast host account." },
+      { title: "Sign in — Convo" },
+      { name: "description", content: "Sign in to your Convo host account." },
     ],
   }),
   component: LoginPage,
@@ -110,7 +110,7 @@ function LoginPage() {
           <div className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-primary shadow-glow">
             <Video className="h-4 w-4 text-primary-foreground" />
           </div>
-          <span className="text-lg font-semibold">Streamcast</span>
+          <span className="text-lg font-semibold">Convo</span>
         </Link>
         <div className="rounded-2xl border border-border bg-card p-8 shadow-card">
           <h1 className="text-2xl font-semibold">{isSignup ? "Create your account" : "Welcome back"}</h1>

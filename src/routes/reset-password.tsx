@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/reset-password")({
-  head: () => ({ meta: [{ title: "Reset password — Streamcast" }] }),
+  head: () => ({ meta: [{ title: "Reset password — Convo" }] }),
   component: ResetPasswordPage,
 });
 
@@ -59,7 +59,7 @@ function ResetPasswordPage() {
           <div className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-primary shadow-glow">
             <Video className="h-4 w-4 text-primary-foreground" />
           </div>
-          <span className="text-lg font-semibold">Streamcast</span>
+          <span className="text-lg font-semibold">Convo</span>
         </Link>
         <div className="rounded-2xl border border-border bg-card p-8 shadow-card">
           <h1 className="text-2xl font-semibold">Set a new password</h1>

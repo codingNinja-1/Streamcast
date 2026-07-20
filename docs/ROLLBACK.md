@@ -1,6 +1,6 @@
 # Rollback & recovery runbook
 
-How to safely undo a bad deploy or configuration change for Streamcast
+How to safely undo a bad deploy or configuration change for Convo
 (TanStack Start app on Vercel + Supabase Postgres + external cron).
 
 ## 1. Roll back the application (code)

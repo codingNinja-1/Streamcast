@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { getBillingOverview } from "@/lib/admin-billing.functions";
 import { toast } from "sonner";
 
-const PRO_PRICE_NAIRA = 20000;
+const PRO_PRICE_NAIRA = 5000;
 
 function naira(kobo: number) {
   return `₦${(kobo / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;

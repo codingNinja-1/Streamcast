@@ -35,7 +35,7 @@ export const initializeSubscriptionCheckout = createServerFn({ method: "POST" })
       headers: paystackHeaders(),
       body: JSON.stringify({
         email,
-        amount: 2000000, // ₦20,000 in kobo
+        amount: 500000, // ₦5,000 in kobo (must match the Paystack plan amount)
         plan: planCode,
         currency: "NGN",
         callback_url: data.callbackUrl,

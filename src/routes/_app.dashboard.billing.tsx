@@ -143,7 +143,7 @@ function BillingPage() {
             <Sparkles className="h-4 w-4 text-primary" />
             <h2 className="text-lg font-semibold">Pro</h2>
           </div>
-          <p className="mt-1 text-2xl font-bold">₦20,000<span className="text-sm font-normal text-muted-foreground">/mo</span></p>
+          <p className="mt-1 text-2xl font-bold">₦5,000<span className="text-sm font-normal text-muted-foreground">/mo</span></p>
           <ul className="mt-4 space-y-2 text-sm text-muted-foreground">
             <li>Everything in Free</li>
             <li>AI-generated replay chat</li>

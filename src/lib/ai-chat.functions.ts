@@ -88,18 +88,20 @@ const EDGE_BUFFER_SECONDS = 30;
 // Each chunk gets its own AI call so messages stay correlated to that segment's
 // content — keeps the per-call output small enough to be reliable.
 const CHUNK_SECONDS = 150;
-// Groq's free tier has a tokens-per-minute cap; firing every chunk at once got
-// most of them 429'd (silently dropped). Keep concurrency low and retry 429s.
-const CHUNK_CONCURRENCY = 2;
 const USED_NAMES_WINDOW = 6;
-const MAX_RETRIES_429 = 6;
+// The browser drives generation one batch of chunks per request so no single
+// serverless call runs long enough to hit Vercel's function timeout. Each call
+// stops before this deadline; the client then requests the next batch.
+const CALL_BUDGET_MS = 45_000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// Calls Groq, retrying on 429 (respecting Retry-After) so rate-limited chunks
-// eventually go through instead of vanishing. Returns null only after giving up.
-async function groqChat(prompt: string): Promise<string | null> {
-  for (let attempt = 0; attempt <= MAX_RETRIES_429; attempt++) {
+// Calls Groq, retrying on 429 (respecting Retry-After) but never past `deadline`
+// so a rate-limited chunk can't blow the serverless timeout. Returns null if it
+// couldn't complete in time — the client will retry that chunk in a later batch.
+async function groqChat(prompt: string, deadline: number): Promise<string | null> {
+  for (let attempt = 0; ; attempt++) {
+    if (Date.now() >= deadline) return null;
     const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -113,10 +115,11 @@ async function groqChat(prompt: string): Promise<string | null> {
       }),
     });
 
-    if (res.status === 429 && attempt < MAX_RETRIES_429) {
+    if (res.status === 429) {
       const retryAfter = Number(res.headers.get("retry-after"));
       const waitMs = (Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 2 ** attempt) * 1000;
-      await sleep(waitMs + Math.floor((attempt * 137) % 500)); // small deterministic jitter
+      if (Date.now() + waitMs >= deadline) return null; // won't finish in time — defer to next batch
+      await sleep(waitMs + Math.floor((attempt * 137) % 500));
       continue;
     }
     if (!res.ok) return null;
@@ -124,20 +127,6 @@ async function groqChat(prompt: string): Promise<string | null> {
     const json = (await res.json()) as { choices?: { message: { content: string } }[] };
     return json.choices?.[0]?.message?.content ?? null;
   }
-  return null;
-}
-
-async function runWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let next = 0;
-  async function worker() {
-    while (next < items.length) {
-      const i = next++;
-      results[i] = await fn(items[i], i);
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
 }
 
 function formatTranscriptSlice(cues: { start: number; end: number; text: string }[], from: number, to: number): string {
@@ -163,6 +152,7 @@ async function generateChunk(opts: {
   targetCount: number;
   recentNames: string[];
   country: string | null;
+  deadline: number;
 }): Promise<{ messages: GeneratedMessage[]; ok: boolean }> {
   if (opts.targetCount <= 0 || !opts.contentBlock.trim()) return { messages: [], ok: true };
 
@@ -204,8 +194,8 @@ Respond with ONLY a valid JSON array, no markdown, no explanation:
   ...
 ]`;
 
-  const content = await groqChat(prompt);
-  if (content == null) return { messages: [], ok: false }; // rate-limited/failed after retries
+  const content = await groqChat(prompt, opts.deadline);
+  if (content == null) return { messages: [], ok: false }; // rate-limited / ran out of time
 
   try {
     const raw = content.trim();
@@ -221,6 +211,11 @@ Respond with ONLY a valid JSON array, no markdown, no explanation:
   }
 }
 
+// Generates ONE batch of chunks (starting at fromChunk) and returns a cursor to
+// the next unprocessed chunk. The browser calls this repeatedly, showing a
+// progress bar, so no single request runs long enough to hit the Vercel timeout
+// and Groq's rate limit is paced across many short requests. Ordering + the
+// global 1s-gap dedup happen client-side once all batches are collected.
 export const generateAiChat = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) =>
     z.object({
@@ -231,6 +226,8 @@ export const generateAiChat = createServerFn({ method: "POST" })
       durationMinutes: z.number().min(1).max(240),
       webinarTitle: z.string(),
       country: z.string().max(60).optional(),
+      fromChunk: z.number().int().min(0).optional(),
+      recentNames: z.array(z.string()).max(USED_NAMES_WINDOW).optional(),
     }).refine((d) => !!d.script?.trim() || !!d.transcriptCues?.length, {
       message: "Either a script or a transcript is required",
     }).parse(data)
@@ -241,7 +238,7 @@ export const generateAiChat = createServerFn({ method: "POST" })
     const durationSeconds = data.durationMinutes * 60;
     const from = EDGE_BUFFER_SECONDS;
     const to = durationSeconds - EDGE_BUFFER_SECONDS;
-    if (to <= from) return { messages: [], totalChunks: 0, failedChunks: 0 };
+    if (to <= from) return { messages: [], nextChunk: null, totalChunks: 0, recentNames: [] };
 
     const hasTranscript = !!data.transcriptCues?.length;
 
@@ -250,8 +247,16 @@ export const generateAiChat = createServerFn({ method: "POST" })
       chunks.push({ from: c, to: Math.min(to, c + CHUNK_SECONDS) });
     }
 
-    const recentNames: string[] = [];
-    const chunkResults = await runWithConcurrency(chunks, CHUNK_CONCURRENCY, async (chunk) => {
+    const deadline = Date.now() + CALL_BUDGET_MS;
+    const recentNames: string[] = [...(data.recentNames ?? [])];
+    const messages: GeneratedMessage[] = [];
+    let i = data.fromChunk ?? 0;
+
+    // Process chunks sequentially until the call budget is spent or a chunk
+    // can't finish in time — leaving the cursor on the first unfinished chunk.
+    for (; i < chunks.length; i++) {
+      if (Date.now() >= deadline) break;
+      const chunk = chunks[i];
       const contentBlock = hasTranscript
         ? formatTranscriptSlice(data.transcriptCues!, chunk.from, chunk.to)
         : sliceScriptByProportion(data.script!, chunk.from, chunk.to, durationSeconds);
@@ -265,21 +270,18 @@ export const generateAiChat = createServerFn({ method: "POST" })
         targetCount,
         recentNames: recentNames.slice(-USED_NAMES_WINDOW),
         country: data.country ?? null,
+        deadline,
       });
+      if (!r.ok) break; // ran out of time / rate-limited — client retries from i
+      messages.push(...r.messages);
       recentNames.push(...r.messages.map((m) => m.display_name));
-      return r;
-    });
-
-    const failedChunks = chunkResults.filter((r) => !r.ok).length;
-    const all = chunkResults.flatMap((r) => r.messages).sort((a, b) => a.video_offset_seconds - b.video_offset_seconds);
-
-    // Enforce a minimum 1s gap globally (chunk boundaries can otherwise collide)
-    const messages: GeneratedMessage[] = [];
-    for (const m of all) {
-      const prev = messages[messages.length - 1];
-      if (!prev || m.video_offset_seconds - prev.video_offset_seconds >= 1) {
-        messages.push(m);
-      }
     }
-    return { messages, totalChunks: chunks.length, failedChunks };
+
+    const nextChunk = i < chunks.length ? i : null;
+    return {
+      messages,
+      nextChunk,
+      totalChunks: chunks.length,
+      recentNames: recentNames.slice(-USED_NAMES_WINDOW),
+    };
   });

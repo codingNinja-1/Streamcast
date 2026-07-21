@@ -176,6 +176,7 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
   const [uploadedFile, setUploadedFile] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [preview, setPreview] = useState<GeneratedMessage[]>([]);
   const [saving, setSaving] = useState(false);
   const [transcriptCues, setTranscriptCues] = useState<TranscriptCue[] | null>(null);
@@ -253,23 +254,47 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
     if (!isPro) return toast.error("AI replay chat is a Pro feature. Upgrade to unlock it.");
     if (!transcriptCues && !script.trim()) return toast.error("Add your video script first.");
     setBusy(true);
+    setProgress(0);
     try {
       const { data: sess } = await supabase.auth.getSession();
       const accessToken = sess.session?.access_token;
       if (!accessToken) throw new Error("Not signed in");
-      const res = await generate({
-        data: transcriptCues
-          ? { webinarId, accessToken, transcriptCues, durationMinutes: durationMin, webinarTitle: title, country }
-          : { webinarId, accessToken, script, durationMinutes: durationMin, webinarTitle: title, country },
-      });
-      setPreview(res.messages);
-      if (res.failedChunks > 0) {
-        toast.warning(
-          `${res.messages.length} messages generated, but ${res.failedChunks} of ${res.totalChunks} segments were rate-limited. Click Generate again in a minute to fill the rest.`,
-        );
-      } else {
-        toast.success(`${res.messages.length} messages generated — review and save.`);
+
+      // The server generates one batch of segments per call and returns a
+      // cursor; loop through all batches so long videos never hit the request
+      // timeout, showing progress as we go.
+      const collected: GeneratedMessage[] = [];
+      let fromChunk = 0;
+      let recentNames: string[] = [];
+      let totalChunks = 0;
+      let calls = 0;
+      const base = transcriptCues
+        ? { webinarId, accessToken, transcriptCues, durationMinutes: durationMin, webinarTitle: title, country }
+        : { webinarId, accessToken, script, durationMinutes: durationMin, webinarTitle: title, country };
+
+      // Safety cap so a persistent rate-limit can't loop forever.
+      while (calls < 120) {
+        calls++;
+        const res = await generate({ data: { ...base, fromChunk, recentNames } });
+        collected.push(...res.messages);
+        recentNames = res.recentNames ?? [];
+        totalChunks = res.totalChunks;
+        if (res.nextChunk == null) { setProgress(100); break; }
+        setProgress(Math.min(99, Math.round((res.nextChunk / Math.max(1, totalChunks)) * 100)));
+        fromChunk = res.nextChunk;
+        // Brief pace so Groq's per-minute limit can recover between batches.
+        await new Promise((r) => setTimeout(r, 1200));
       }
+
+      // Order everything and enforce a minimum 1s gap (batch boundaries collide).
+      collected.sort((a, b) => a.video_offset_seconds - b.video_offset_seconds);
+      const deduped: GeneratedMessage[] = [];
+      for (const m of collected) {
+        const prev = deduped[deduped.length - 1];
+        if (!prev || m.video_offset_seconds - prev.video_offset_seconds >= 1) deduped.push(m);
+      }
+      setPreview(deduped);
+      toast.success(`${deduped.length} messages generated — review and save.`);
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -431,11 +456,19 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
           what's being said at each moment (~{Math.max(0, Math.round((durationMin * 60 - 60) / 3))} messages for this {durationMin}-minute video).
           Longer videos take longer to generate since each segment gets its own AI pass.
         </p>
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Button onClick={handleGenerate} disabled={busy || !isPro || (!transcriptCues && !script.trim())} className="bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">
             <Sparkles className="mr-1.5 h-4 w-4" />
-            {busy ? "Generating…" : "Generate chat"}
+            {busy ? `Generating… ${progress}%` : "Generate chat"}
           </Button>
+          {busy && (
+            <div className="flex-1 min-w-[140px]">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                <div className="h-full rounded-full bg-gradient-primary transition-all duration-500" style={{ width: `${progress}%` }} />
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">Longer videos take a few minutes — keep this tab open.</p>
+            </div>
+          )}
         </div>
         </div>
         <Button variant="ghost" size="sm" onClick={handleClearAll} className="text-destructive hover:text-destructive">

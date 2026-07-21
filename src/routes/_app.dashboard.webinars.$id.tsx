@@ -452,9 +452,9 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
         </div>
 
         <p className="text-xs text-muted-foreground">
-          Generates a constantly rolling chat — roughly one message every 3 seconds, tightly correlated to
-          what's being said at each moment (~{Math.max(0, Math.round((durationMin * 60 - 60) / 3))} messages for this {durationMin}-minute video).
-          Longer videos take longer to generate since each segment gets its own AI pass.
+          Generates a rolling chat — roughly one message every 6 seconds, tightly correlated to
+          what's being said at each moment (~{Math.max(0, Math.round((durationMin * 60 - 60) / 6))} messages for this {durationMin}-minute video).
+          Generation runs in the background with a progress bar; longer videos take a couple of minutes.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <Button onClick={handleGenerate} disabled={busy || !isPro || (!transcriptCues && !script.trim())} className="bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">

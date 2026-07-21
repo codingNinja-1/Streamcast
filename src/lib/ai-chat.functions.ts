@@ -82,12 +82,15 @@ export type GeneratedMessage = {
 
 const TranscriptCueSchema = z.object({ start: z.number(), end: z.number(), text: z.string() });
 
-// ~1 message every 3s, leaving a 30s buffer at the start and end.
-const TARGET_INTERVAL_SECONDS = 3;
+// ~1 message every 6s, leaving a 30s buffer at the start and end. A believable
+// "busy" chat — 1/3s (a message every few seconds for an hour) was both
+// unrealistic and, on Groq's free tier, far too many tokens to generate quickly.
+const TARGET_INTERVAL_SECONDS = 6;
 const EDGE_BUFFER_SECONDS = 30;
-// Each chunk gets its own AI call so messages stay correlated to that segment's
-// content — keeps the per-call output small enough to be reliable.
-const CHUNK_SECONDS = 150;
+// One AI call per chunk. Larger chunks = fewer total requests (Groq's free tier
+// caps requests/min), while ~50 messages/chunk still fits the model's reliable
+// output and the token budget.
+const CHUNK_SECONDS = 300;
 const USED_NAMES_WINDOW = 6;
 // The browser drives generation one batch of chunks per request so no single
 // serverless call runs long enough to hit Vercel's function timeout. Each call

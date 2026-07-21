@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate, notFound, Link, Outlet, useMatchRoute } from "@tanstack/react-router";
+import { createFileRoute, notFound, Link, Outlet, useMatchRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Calendar, Clock, Video, Check, Repeat } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -49,15 +49,24 @@ export const Route = createFileRoute("/w/$slug")({
   notFoundComponent: () => <div className="grid min-h-screen place-items-center text-muted-foreground">Webinar not found.</div>,
 });
 
+// Router shell: for child routes (/live, /embed, /replay) render the Outlet;
+// otherwise render the registration form. Kept hook-free below the conditional
+// returns so its hook count never changes between renders — the registration
+// form's hooks live in RegistrationForm, which only mounts on this route.
+// (Previously the form's hooks sat after these early returns, so navigating
+// from the form to a child route changed the hook count and crashed with
+// React error #300, surfacing as a misleading "Webinar not found".)
 function PublicRegistration() {
-  const { webinar } = Route.useLoaderData();
   const { slug } = Route.useParams();
-  const navigate = useNavigate();
   const matchRoute = useMatchRoute();
-
   if (matchRoute({ to: "/w/$slug/live", params: { slug } })) return <Outlet />;
   if (matchRoute({ to: "/w/$slug/embed", params: { slug } })) return <Outlet />;
   if (matchRoute({ to: "/w/$slug/replay", params: { slug } })) return <Outlet />;
+  return <RegistrationForm />;
+}
+
+function RegistrationForm() {
+  const { webinar } = Route.useLoaderData();
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);

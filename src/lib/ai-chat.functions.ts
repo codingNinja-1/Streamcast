@@ -109,7 +109,7 @@ async function groqChat(prompt: string, deadline: number): Promise<string | null
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "llama-3.3-70b-versatile",
+        model: "llama-3.1-8b-instant",
         max_tokens: 2048,
         messages: [{ role: "user", content: prompt }],
       }),

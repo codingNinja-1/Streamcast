@@ -1,16 +1,20 @@
 import MuxPlayer from "@mux/mux-player-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export function MuxStage({
   playbackId,
   title,
   startedAt,
   onEnded,
+  onVideoTime,
 }: {
   playbackId: string;
   title?: string;
   startedAt?: string | null;
   onEnded?: () => void;
+  // Reports the video's actual playback position (seconds) so the chat syncs
+  // to what's on screen rather than to wall-clock.
+  onVideoTime?: (sec: number) => void;
 }) {
   const playerRef = useRef<any>(null);
   const [muted, setMuted] = useState(true);
@@ -45,6 +49,39 @@ export function MuxStage({
     onEndedRef.current?.();
   }
 
+  // Keep playback locked to the live wall-clock position. Locking the phone or
+  // backgrounding the tab pauses the <video>, so on return it would otherwise
+  // resume where it stopped — but a live stream has moved on. We periodically
+  // (and immediately on tab-refocus) re-seek to "now since start" if it has
+  // drifted, and resume play if the browser paused it.
+  useEffect(() => {
+    if (!startedAt) return;
+    const wantNow = () => Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000);
+
+    function resync(force: boolean) {
+      const p = playerRef.current;
+      // Only correct once the initial play+seek has happened, and never after end.
+      if (!p || !seekedRef.current || ended) return;
+      const want = wantNow();
+      const dur = Number.isFinite(p.duration) ? (p.duration as number) : Infinity;
+      if (dur !== Infinity && want >= dur) {
+        // Live position is past the end of the video — end the session.
+        handleEnded();
+        return;
+      }
+      const cur = typeof p.currentTime === "number" ? p.currentTime : 0;
+      if (force || Math.abs(cur - want) > 2) {
+        try { p.currentTime = want; } catch { /* seeking not ready yet */ }
+      }
+      if (p.paused) { p.play?.().catch(() => { /* autoplay may be blocked */ }); }
+    }
+
+    const iv = setInterval(() => resync(false), 3000);
+    const onVis = () => { if (document.visibilityState === "visible") resync(true); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { clearInterval(iv); document.removeEventListener("visibilitychange", onVis); };
+  }, [startedAt, ended]);
+
   function handleUnmute() {
     if (playerRef.current) playerRef.current.muted = false;
     setMuted(false);
@@ -75,6 +112,10 @@ export function MuxStage({
           } as React.CSSProperties}
           onPlaying={handlePlaying}
           onEnded={handleEnded}
+          onTimeUpdate={() => {
+            const t = playerRef.current?.currentTime;
+            if (typeof t === "number") onVideoTime?.(t);
+          }}
         />
 
         {/* Loading / ended overlay */}

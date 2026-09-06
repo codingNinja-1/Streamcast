@@ -54,7 +54,7 @@ export const getMuxUploadStatus = createServerFn({ method: "POST" })
     const upload = await mux.video.uploads.retrieve(data.uploadId);
 
     if (!upload.asset_id) {
-      return { status: upload.status, assetId: null, playbackId: null, assetStatus: null };
+      return { status: upload.status, assetId: null, playbackId: null, assetStatus: null, durationSeconds: null };
     }
 
     const asset = await mux.video.assets.retrieve(upload.asset_id);
@@ -65,6 +65,7 @@ export const getMuxUploadStatus = createServerFn({ method: "POST" })
       assetId: upload.asset_id,
       playbackId,
       assetStatus: asset.status,
+      durationSeconds: asset.duration ?? null,
     };
   });
 

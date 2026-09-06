@@ -12,6 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { slugify } from "@/lib/slug";
 import { parseYouTubeId } from "@/lib/youtube";
+import { fetchYouTubeDuration } from "@/lib/youtube.functions";
 import { createMuxUpload, deleteMuxAsset, getMuxUploadStatus } from "@/lib/mux.functions";
 
 export const Route = createFileRoute("/_app/dashboard/new")({
@@ -32,6 +33,7 @@ function NewWebinar() {
     return d.toISOString().slice(0, 16);
   });
   const [duration, setDuration] = useState(60);
+  const [durationAuto, setDurationAuto] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // Automated
@@ -47,14 +49,47 @@ function NewWebinar() {
   const createUpload = useServerFn(createMuxUpload);
   const getUploadStatus = useServerFn(getMuxUploadStatus);
   const deleteAsset = useServerFn(deleteMuxAsset);
+  const ytDuration = useServerFn(fetchYouTubeDuration);
   const [uploadStatus, setUploadStatus] = useState<"idle" | "uploading" | "processing" | "ready" | "error">("idle");
   const [uploadProgress, setUploadProgress] = useState(0);
   const [muxAssetId, setMuxAssetId] = useState<string | null>(null);
   const [muxPlaybackId, setMuxPlaybackId] = useState<string | null>(null);
 
+  // Round video length up to whole minutes, clamped to the field's range.
+  function applyDurationSeconds(sec: number | null | undefined) {
+    if (!sec || !isFinite(sec) || sec <= 0) return;
+    const mins = Math.min(480, Math.max(15, Math.ceil(sec / 60)));
+    setDuration(mins);
+    setDurationAuto(true);
+  }
+
+  // Auto-fill duration from a pasted YouTube URL (live/premiere URLs return null).
+  async function detectYoutubeDuration(url: string) {
+    if (!parseYouTubeId(url) || muxPlaybackId) return;
+    try {
+      const { seconds } = await ytDuration({ data: { url } });
+      applyDurationSeconds(seconds);
+    } catch { /* leave the default duration if detection fails */ }
+  }
+
+  // Read the true length straight from the file in the browser (no waiting on
+  // Mux) so the duration field fills the instant a video is picked.
+  function readFileDuration(file: File): Promise<number | null> {
+    return new Promise((resolve) => {
+      const url = URL.createObjectURL(file);
+      const v = document.createElement("video");
+      v.preload = "metadata";
+      v.onloadedmetadata = () => { URL.revokeObjectURL(url); resolve(v.duration); };
+      v.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+      v.src = url;
+    });
+  }
+
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    // Fill duration immediately from the file's own metadata.
+    readFileDuration(file).then(applyDurationSeconds);
     setUploadStatus("uploading");
     setUploadProgress(0);
     try {
@@ -82,6 +117,7 @@ function NewWebinar() {
             clearInterval(poll);
             setMuxAssetId(result.assetId);
             setMuxPlaybackId(result.playbackId);
+            applyDurationSeconds(result.durationSeconds); // authoritative length from Mux
             setUploadStatus("ready");
             toast.success("Video ready!");
           } else if (result.assetStatus === "errored") {
@@ -308,7 +344,10 @@ function NewWebinar() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="dur2">Duration (minutes)</Label>
-                <Input id="dur2" type="number" required min={15} max={480} value={duration} onChange={(e) => setDuration(Number(e.target.value))} />
+                <Input id="dur2" type="number" required min={15} max={480} value={duration} onChange={(e) => { setDuration(Number(e.target.value)); setDurationAuto(false); }} />
+                <p className="text-xs text-muted-foreground">
+                  {durationAuto ? "Auto-detected from your video — edit if needed." : "Fills automatically once you add a video."}
+                </p>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="tz">Timezone</Label>
@@ -353,6 +392,7 @@ function NewWebinar() {
               <Input
                 value={youtubeUrl}
                 onChange={(e) => setYoutubeUrl(e.target.value)}
+                onBlur={(e) => detectYoutubeDuration(e.target.value)}
                 placeholder="Paste a YouTube URL instead"
                 disabled={!!muxPlaybackId}
               />

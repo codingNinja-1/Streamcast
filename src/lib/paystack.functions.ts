@@ -91,6 +91,66 @@ export const initializeViewerBoostCheckout = createServerFn({ method: "POST" })
     return { authorizationUrl: json.data.authorization_url, reference: json.data.reference };
   });
 
+// Verify a viewer-boost payment on return from Paystack and credit the viewers.
+// This does NOT rely on the webhook (which may be misconfigured or delayed): it
+// asks Paystack directly whether the reference was paid, then grants the pool.
+// Idempotent — the billing_transactions upsert on `reference` is the guard, so
+// this and the webhook can both run and viewers are only ever added once.
+export const verifyViewerBoost = createServerFn({ method: "POST" })
+  .inputValidator(z.object({ accessToken: z.string().min(1), reference: z.string().min(1).max(200) }).parse)
+  .handler(async ({ data }): Promise<{ credited: boolean; quantity?: number }> => {
+    const { userId } = await getVerifiedUser(data.accessToken);
+
+    const res = await fetch(
+      `https://api.paystack.co/transaction/verify/${encodeURIComponent(data.reference)}`,
+      { headers: paystackHeaders() },
+    );
+    const json = (await res.json()) as {
+      status: boolean;
+      data?: {
+        status: string; reference: string; amount: number; currency?: string; channel?: string;
+        paid_at?: string; customer?: { email?: string };
+        metadata?: { type?: string; user_id?: string; webinar_id?: string; quantity?: number | string };
+      };
+    };
+    const tx = json.data;
+    if (!json.status || !tx || tx.status !== "success") return { credited: false };
+
+    const md = tx.metadata ?? {};
+    if (md.type !== "viewer_boost") return { credited: false };
+    if (md.user_id && md.user_id !== userId) return { credited: false }; // not this user's payment
+    const webinarId = md.webinar_id;
+    const qty = Math.floor(Number(md.quantity));
+    if (!webinarId || !(qty > 0)) return { credited: false };
+
+    // Confirm the payer owns the webinar being credited.
+    const { data: w } = await supabaseAdmin
+      .from("webinars").select("id,host_id").eq("id", webinarId).single();
+    if (!w || w.host_id !== userId) return { credited: false };
+
+    // Idempotent record; only grant viewers when this reference is brand new.
+    const { data: inserted } = await supabaseAdmin
+      .from("billing_transactions" as any)
+      .upsert(
+        {
+          reference: tx.reference,
+          user_id: userId,
+          customer_email: tx.customer?.email ?? null,
+          amount_kobo: tx.amount,
+          currency: tx.currency ?? "NGN",
+          channel: tx.channel ?? null,
+          paid_at: tx.paid_at ?? new Date().toISOString(),
+        },
+        { onConflict: "reference", ignoreDuplicates: true },
+      )
+      .select("reference");
+    const isNew = Array.isArray(inserted) && inserted.length > 0;
+    if (isNew) {
+      await supabaseAdmin.rpc("add_simulated_viewers" as any, { _webinar_id: webinarId, _qty: qty });
+    }
+    return { credited: true, quantity: qty };
+  });
+
 export const getSubscriptionManageLink = createServerFn({ method: "POST" })
   .inputValidator(z.object({ accessToken: z.string().min(1) }).parse)
   .handler(async ({ data }) => {

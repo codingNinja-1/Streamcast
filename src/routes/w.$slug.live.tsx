@@ -274,6 +274,13 @@ function AttendeeLive() {
     return () => clearInterval(iv);
   }, [liveStartedAt, isSimulated, sessionEnded]);
 
+  // Actual player position (from Mux/YouTube). The chat syncs to THIS rather
+  // than wall-clock, so reactions never run ahead of the buffering video.
+  // Falls back to wall-clock videoTime until the player reports a position.
+  const [playerTime, setPlayerTime] = useState<number | null>(null);
+  useEffect(() => { if (sessionEnded) setPlayerTime(null); }, [sessionEnded]);
+  const chatVideoTime = playerTime ?? videoTime;
+
   // Only show Pay Now while the session is actively playing — not during pre-show countdown
   const isSessionLive = !sessionEnded && (webinar?.is_automated
     ? !!liveOccToPlay
@@ -379,9 +386,9 @@ function AttendeeLive() {
             <>
               {liveOccToPlay && (
                 isMux ? (
-                  <MuxStage playbackId={(webinar as any).mux_playback_id} title={webinar!.title} startedAt={liveOccToPlay.starts_at} onEnded={() => handleEnded(liveOccToPlay.id)} />
+                  <MuxStage playbackId={(webinar as any).mux_playback_id} title={webinar!.title} startedAt={liveOccToPlay.starts_at} onEnded={() => handleEnded(liveOccToPlay.id)} onVideoTime={(t) => setPlayerTime(Math.floor(t))} />
                 ) : isYouTube ? (
-                  <YouTubeStage url={webinar!.youtube_url!} title={webinar!.title} startedAt={liveOccToPlay.starts_at} onEnded={() => handleEnded(liveOccToPlay.id)} />
+                  <YouTubeStage url={webinar!.youtube_url!} title={webinar!.title} startedAt={liveOccToPlay.starts_at} onEnded={() => handleEnded(liveOccToPlay.id)} onVideoTime={(t) => setPlayerTime(Math.floor(t))} />
                 ) : null
               )}
 
@@ -422,9 +429,9 @@ function AttendeeLive() {
           )}
           {!isLoading && !error && !webinar?.is_automated && isSimulated && webinar && (
             isMux ? (
-              <MuxStage playbackId={(webinar as any).mux_playback_id} title={webinar.title} startedAt={webinar.live_started_at} />
+              <MuxStage playbackId={(webinar as any).mux_playback_id} title={webinar.title} startedAt={webinar.live_started_at} onVideoTime={(t) => setPlayerTime(Math.floor(t))} />
             ) : (
-              <YouTubeStage url={webinar.youtube_url!} title={webinar.title} startedAt={webinar.live_started_at} />
+              <YouTubeStage url={webinar.youtube_url!} title={webinar.title} startedAt={webinar.live_started_at} onVideoTime={(t) => setPlayerTime(Math.floor(t))} />
             )
           )}
           {!isLoading && !error && !webinar?.is_automated && !isSimulated && data && (
@@ -445,7 +452,7 @@ function AttendeeLive() {
         {webinar && isSessionLive && <ChatPanel
           webinarId={webinar.id}
           hostId={(webinar as any).host_id}
-          videoTime={videoTime}
+          videoTime={chatVideoTime}
           since={!isSimulated ? (regInfo?.starts_at ?? webinar.live_started_at) : null}
           joinToken={t ?? null}
         />}

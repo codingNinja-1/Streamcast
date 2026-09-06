@@ -14,6 +14,16 @@ const search = z.object({
   redirect: z.string().optional(),
 });
 
+// Auth redirects must land on the canonical production domain, not whatever
+// host the browser happens to be on. Opening the app at the raw *.vercel.app
+// URL would otherwise bounce Google sign-in / confirmation / reset links back
+// there instead of everconvo.com. On localhost we keep the origin for dev.
+function authOrigin() {
+  if (typeof window === "undefined") return "https://everconvo.com";
+  const o = window.location.origin;
+  return /localhost|127\.0\.0\.1/.test(o) ? o : "https://everconvo.com";
+}
+
 export const Route = createFileRoute("/login")({
   validateSearch: search,
   head: () => ({
@@ -50,7 +60,7 @@ function LoginPage() {
           email,
           password,
           options: {
-            emailRedirectTo: window.location.origin + "/dashboard",
+            emailRedirectTo: authOrigin() + "/dashboard",
             data: { display_name: name || email.split("@")[0] },
           },
         });
@@ -72,7 +82,7 @@ function LoginPage() {
     setBusy(true);
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: window.location.origin + "/reset-password",
+        redirectTo: authOrigin() + "/reset-password",
       });
       if (error) throw error;
       // Generic message regardless of whether the email exists (no account enumeration).
@@ -89,7 +99,7 @@ function LoginPage() {
     try {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
-        options: { redirectTo: window.location.origin + "/dashboard" },
+        options: { redirectTo: authOrigin() + "/dashboard" },
       });
       if (error) {
         toast.error(error.message ?? "Google sign-in failed");

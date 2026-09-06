@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { parseYouTubeId } from "@/lib/youtube";
+import { fetchYouTubeDuration } from "@/lib/youtube.functions";
 import { getMuxVideoDuration } from "@/lib/mux.functions";
 
 export const Route = createFileRoute("/_app/dashboard/webinars/$id/edit")({
@@ -52,6 +53,23 @@ function EditWebinar() {
   const [busy, setBusy] = useState(false);
   const [fetchingDuration, setFetchingDuration] = useState(false);
   const getVideoDuration = useServerFn(getMuxVideoDuration);
+  const ytDuration = useServerFn(fetchYouTubeDuration);
+
+  // Auto-fill duration from a pasted YouTube URL (on blur). Mux uploads use the
+  // "From video" button instead. Live/premiere URLs return null → leave as-is.
+  async function detectYoutubeDuration(url: string) {
+    if (!parseYouTubeId(url)) return;
+    setFetchingDuration(true);
+    try {
+      const { seconds } = await ytDuration({ data: { url } });
+      if (seconds && seconds > 0) {
+        const mins = Math.min(480, Math.max(15, Math.ceil(seconds / 60)));
+        setDuration(mins);
+        toast.success(`Duration set to ${mins} min from the video.`);
+      }
+    } catch { /* leave the current duration */ }
+    finally { setFetchingDuration(false); }
+  }
 
   async function fillDurationFromVideo() {
     const assetId = (webinar as any)?.mux_asset_id;
@@ -180,7 +198,7 @@ function EditWebinar() {
             </div>
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="yt">YouTube URL (optional)</Label>
-              <Input id="yt" value={youtubeUrl} onChange={(e) => setYoutubeUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" />
+              <Input id="yt" value={youtubeUrl} onChange={(e) => setYoutubeUrl(e.target.value)} onBlur={(e) => detectYoutubeDuration(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" />
             </div>
           </div>
         ) : (
@@ -269,7 +287,7 @@ function EditWebinar() {
               <Label htmlFor="yt2">
                 YouTube URL {(webinar as any)?.mux_playback_id ? "(optional — video already uploaded)" : "(required if no video is uploaded)"}
               </Label>
-              <Input id="yt2" value={youtubeUrl} onChange={(e) => setYoutubeUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" />
+              <Input id="yt2" value={youtubeUrl} onChange={(e) => setYoutubeUrl(e.target.value)} onBlur={(e) => detectYoutubeDuration(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" />
               {(webinar as any)?.mux_playback_id && (
                 <p className="flex items-center gap-1 text-xs text-emerald-500">
                   <Video className="h-3 w-3" /> A video is already uploaded for this webinar — no YouTube URL needed.

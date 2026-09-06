@@ -6,11 +6,16 @@ export function YouTubeStage({
   title,
   startedAt,
   onEnded,
+  onVideoTime,
 }: {
   url: string;
   title?: string;
   startedAt?: string | null;
   onEnded?: () => void;
+  // Reports the video's ACTUAL playback position (seconds) so the chat can
+  // sync to what's really on screen rather than to wall-clock, which the
+  // YouTube player lags behind while buffering.
+  onVideoTime?: (sec: number) => void;
 }) {
   const id = parseYouTubeId(url);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -19,8 +24,24 @@ export function YouTubeStage({
   const [ended, setEnded] = useState(false);
   const revealTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasSeekedRef = useRef(false);
+  const endedRef = useRef(false);
   const onEndedRef = useRef(onEnded);
   onEndedRef.current = onEnded;
+  const onVideoTimeRef = useRef(onVideoTime);
+  onVideoTimeRef.current = onVideoTime;
+
+  // Snap the iframe back to the live wall-clock position and resume. Locking the
+  // phone or backgrounding the tab pauses the player; on return it would resume
+  // where it stopped, but a live stream has moved on. Called on tab-refocus and
+  // on any unexpected pause.
+  function resyncLive() {
+    if (!startedAt || !hasSeekedRef.current || endedRef.current) return;
+    const w = iframeRef.current?.contentWindow;
+    if (!w) return;
+    const want = Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000));
+    w.postMessage(JSON.stringify({ event: "command", func: "seekTo", args: [want, true] }), "*");
+    w.postMessage(JSON.stringify({ event: "command", func: "playVideo", args: [] }), "*");
+  }
 
   // Rough start position for the iframe URL (buffers the right segment)
   const [startSec] = useState(() => {
@@ -58,16 +79,29 @@ export function YouTubeStage({
             if (revealTimer.current) clearTimeout(revealTimer.current);
             clearTimeout(fallback);
             setRevealed(false);
+            endedRef.current = true;
             setEnded(true);
             onEndedRef.current?.();
+          } else if (data.info === 2) {
+            // Paused. We block user clicks, so this is a background/OS pause —
+            // jump back to the live position and resume.
+            resyncLive();
           }
+        } else if (data?.event === "infoDelivery" && typeof data.info?.currentTime === "number") {
+          // YouTube streams the real playback position ~4×/sec while playing;
+          // feed it up so the chat tracks what's actually on screen.
+          onVideoTimeRef.current?.(data.info.currentTime);
         }
       } catch { /* non-JSON messages from other iframes — ignore */ }
     };
 
+    const onVis = () => { if (document.visibilityState === "visible") resyncLive(); };
+
     window.addEventListener("message", onMessage);
+    document.addEventListener("visibilitychange", onVis);
     return () => {
       window.removeEventListener("message", onMessage);
+      document.removeEventListener("visibilitychange", onVis);
       clearTimeout(fallback);
       if (revealTimer.current) clearTimeout(revealTimer.current);
     };
@@ -97,8 +131,10 @@ export function YouTubeStage({
     controls: "0",
     disablekb: "1",
     rel: "0",
+    modestbranding: "1", // drop the YouTube logo
     playsinline: "1",
     fs: "0",
+    color: "white",
     iv_load_policy: "3",
     cc_load_policy: "0",
     start: String(startSec),
@@ -109,20 +145,39 @@ export function YouTubeStage({
 
   return (
     <div className="relative grid h-full place-items-center bg-black">
-      <div className="relative w-full max-w-6xl" style={{ aspectRatio: "16/9" }}>
+      <div className="relative w-full max-w-6xl overflow-hidden" style={{ aspectRatio: "16/9" }}>
 
-        {/* Full-size iframe — never scaled or cropped */}
+        {/*
+          Scaled-up iframe inside an overflow-hidden box. The scale pushes
+          YouTube's title bar (top) and any residual branding off the visible
+          frame — the Presto/Plyr technique for a chrome-free look. Combined with
+          controls:0 + pointer-events:none + modestbranding, no YouTube UI shows.
+          Trade-off: ~9% of the frame edges are cropped, so keep key content
+          (faces, slide text) away from the extreme edges. (For zero cropping,
+          upload to Mux instead of using a YouTube link.)
+        */}
         <iframe
           ref={iframeRef}
           src={src}
           title={title ?? "Live broadcast"}
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          onLoad={() => {
+            // Register for events: without this handshake YouTube never streams
+            // `infoDelivery` (currentTime) back, so the chat can't sync to the
+            // real playback position and falls back to wall-clock (runs ahead).
+            iframeRef.current?.contentWindow?.postMessage(
+              JSON.stringify({ event: "listening", id: id, channel: "widget" }),
+              "*",
+            );
+          }}
           style={{
             position: "absolute",
             inset: 0,
             width: "100%",
             height: "100%",
             border: 0,
+            transform: "scale(1.18)", // crop edges to hide YouTube chrome
+            transformOrigin: "center center",
             pointerEvents: "none", // blocks all YouTube hover-triggered UI
           }}
         />

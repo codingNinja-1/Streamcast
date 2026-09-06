@@ -83,14 +83,18 @@ export type GeneratedMessage = {
 const TranscriptCueSchema = z.object({ start: z.number(), end: z.number(), text: z.string() });
 
 // ~1 message every 6s, leaving a 30s buffer at the start and end. A believable
-// "busy" chat — 1/3s (a message every few seconds for an hour) was both
-// unrealistic and, on Groq's free tier, far too many tokens to generate quickly.
+// "busy" chat without being an unrealistic wall of text.
 const TARGET_INTERVAL_SECONDS = 6;
 const EDGE_BUFFER_SECONDS = 30;
-// One AI call per chunk. Larger chunks = fewer total requests (Groq's free tier
-// caps requests/min), while ~50 messages/chunk still fits the model's reliable
-// output and the token budget.
+// One AI call per chunk; ~50 messages/chunk fits the model's reliable output.
 const CHUNK_SECONDS = 300;
+// Hard cap on AI calls per generation. Gemini Flash is fast and its free tier
+// isn't request-throttled the way Groq's was, so we can afford more chunks for
+// a denser chat — ~8 calls still finishes a 60-min video in well under a minute.
+const MAX_CHUNKS = 8;
+// Most messages a single call should ask for (the 8b model reliably returns
+// ~40-50 items; asking for more just wastes tokens).
+const MAX_MESSAGES_PER_CHUNK = 50;
 const USED_NAMES_WINDOW = 6;
 // The browser drives generation one batch of chunks per request so no single
 // serverless call runs long enough to hit Vercel's function timeout. Each call
@@ -99,21 +103,32 @@ const CALL_BUDGET_MS = 45_000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// Calls Groq, retrying on 429 (respecting Retry-After) but never past `deadline`
-// so a rate-limited chunk can't blow the serverless timeout. Returns null if it
-// couldn't complete in time — the client will retry that chunk in a later batch.
-async function groqChat(prompt: string, deadline: number): Promise<string | null> {
+// Chat completion via Google Gemini's OpenAI-compatible endpoint. Gemini's free
+// tier is far more generous than Groq's (≈1,500 requests/day, 1M tokens/min), so
+// the per-minute rate-limiting that plagued Groq is effectively gone. We keep the
+// same 429 back-off (respecting Retry-After) but never past `deadline`, so a
+// throttled chunk can't blow the serverless timeout. Returns null if it couldn't
+// complete in time — the client retries that chunk in a later batch.
+// gemini-flash-lite-latest: fastest Gemini tier, no "thinking" overhead, and the
+// model with available free-tier quota on this project (2.0-flash returns a
+// limit-0 quota error in some regions). Verified ~40 messages in ~5s per call.
+const LLM_MODEL = "gemini-flash-lite-latest";
+const LLM_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+
+async function llmChat(prompt: string, deadline: number): Promise<string | null> {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) throw new Error("AI chat is not configured (missing GEMINI_API_KEY).");
   for (let attempt = 0; ; attempt++) {
     if (Date.now() >= deadline) return null;
-    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    const res = await fetch(LLM_ENDPOINT, {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${process.env.GROQ_API_KEY}`,
+        "Authorization": `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: "llama-3.1-8b-instant",
-        max_tokens: 2048,
+        model: LLM_MODEL,
+        max_tokens: 3072,
         messages: [{ role: "user", content: prompt }],
       }),
     });
@@ -197,7 +212,7 @@ Respond with ONLY a valid JSON array, no markdown, no explanation:
   ...
 ]`;
 
-  const content = await groqChat(prompt, opts.deadline);
+  const content = await llmChat(prompt, opts.deadline);
   if (content == null) return { messages: [], ok: false }; // rate-limited / ran out of time
 
   try {
@@ -216,9 +231,9 @@ Respond with ONLY a valid JSON array, no markdown, no explanation:
 
 // Generates ONE batch of chunks (starting at fromChunk) and returns a cursor to
 // the next unprocessed chunk. The browser calls this repeatedly, showing a
-// progress bar, so no single request runs long enough to hit the Vercel timeout
-// and Groq's rate limit is paced across many short requests. Ordering + the
-// global 1s-gap dedup happen client-side once all batches are collected.
+// progress bar, so no single request runs long enough to hit the Vercel timeout.
+// Ordering + the global 1s-gap dedup happen client-side once all batches are
+// collected.
 export const generateAiChat = createServerFn({ method: "POST" })
   .inputValidator((data: unknown) =>
     z.object({
@@ -245,9 +260,15 @@ export const generateAiChat = createServerFn({ method: "POST" })
 
     const hasTranscript = !!data.transcriptCues?.length;
 
+    // Split the video into up to MAX_CHUNKS segments (one AI call each). Short
+    // videos get a few small segments; long ones get more, larger segments —
+    // each targeting at most ~50 messages (the range the model returns reliably).
+    const span = to - from;
+    const nChunks = Math.min(MAX_CHUNKS, Math.max(1, Math.ceil(span / CHUNK_SECONDS)));
+    const chunkSize = span / nChunks;
     const chunks: { from: number; to: number }[] = [];
-    for (let c = from; c < to; c += CHUNK_SECONDS) {
-      chunks.push({ from: c, to: Math.min(to, c + CHUNK_SECONDS) });
+    for (let k = 0; k < nChunks; k++) {
+      chunks.push({ from: Math.round(from + k * chunkSize), to: Math.round(from + (k + 1) * chunkSize) });
     }
 
     const deadline = Date.now() + CALL_BUDGET_MS;
@@ -263,7 +284,7 @@ export const generateAiChat = createServerFn({ method: "POST" })
       const contentBlock = hasTranscript
         ? formatTranscriptSlice(data.transcriptCues!, chunk.from, chunk.to)
         : sliceScriptByProportion(data.script!, chunk.from, chunk.to, durationSeconds);
-      const targetCount = Math.max(1, Math.round((chunk.to - chunk.from) / TARGET_INTERVAL_SECONDS));
+      const targetCount = Math.min(MAX_MESSAGES_PER_CHUNK, Math.max(1, Math.round((chunk.to - chunk.from) / TARGET_INTERVAL_SECONDS)));
       const r = await generateChunk({
         webinarTitle: data.webinarTitle,
         chunkFrom: chunk.from,

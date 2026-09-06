@@ -11,10 +11,11 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@
 import { StatusBadge, formatScheduled } from "@/components/webinar-status";
 import { ShareButton } from "@/components/share-button";
 import { parseYouTubeId } from "@/lib/youtube";
+import { fetchYouTubeDuration } from "@/lib/youtube.functions";
 import { createMuxUpload, getMuxUploadStatus, deleteMuxAsset, getMuxTranscript, type TranscriptCue } from "@/lib/mux.functions";
 import { getRecordings, promoteRecordingToReplay, finalizeRecording } from "@/lib/recording.functions";
 import { generateAiChat, extractScriptText, type GeneratedMessage } from "@/lib/ai-chat.functions";
-import { initializeViewerBoostCheckout } from "@/lib/paystack.functions";
+import { initializeViewerBoostCheckout, verifyViewerBoost } from "@/lib/paystack.functions";
 import { useUserPlan } from "@/hooks/use-user-plan";
 import { toast } from "sonner";
 
@@ -181,22 +182,53 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
   const [saving, setSaving] = useState(false);
   const [transcriptCues, setTranscriptCues] = useState<TranscriptCue[] | null>(null);
   const [checkingTranscript, setCheckingTranscript] = useState(false);
+  const [transcriptPreparing, setTranscriptPreparing] = useState(false);
+  const transcriptPollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Stop any pending transcript poll when the component unmounts.
+  useEffect(() => () => { if (transcriptPollRef.current) clearTimeout(transcriptPollRef.current); }, []);
+
+  async function checkTranscriptOnce(): Promise<"ready" | "processing" | "errored"> {
+    if (!muxAssetId) return "errored";
+    const { data: sess } = await supabase.auth.getSession();
+    const accessToken = sess.session?.access_token;
+    if (!accessToken) throw new Error("Not signed in");
+    const result = await fetchTranscript({ data: { assetId: muxAssetId, accessToken } });
+    if (result.errored) return "errored";
+    if (!result.ready) return "processing";
+    setTranscriptCues(result.cues!);
+    toast.success(`Transcript loaded — ${result.cues!.length} lines.`);
+    return "ready";
+  }
 
   async function handleUseTranscript() {
-    if (!muxAssetId) return;
+    if (!muxAssetId || transcriptPreparing) return;
     setCheckingTranscript(true);
     try {
-      const { data: sess } = await supabase.auth.getSession();
-      const accessToken = sess.session?.access_token;
-      if (!accessToken) throw new Error("Not signed in");
-      const result = await fetchTranscript({ data: { assetId: muxAssetId, accessToken } });
-      if (result.errored) {
+      const state = await checkTranscriptOnce();
+      if (state === "errored") {
         toast.error("Transcript generation failed for this video.");
-      } else if (!result.ready) {
-        toast.info("Transcript is still processing — try again in a minute.");
-      } else {
-        setTranscriptCues(result.cues!);
-        toast.success(`Transcript loaded — ${result.cues!.length} lines.`);
+      } else if (state === "processing") {
+        // Not ready yet — Mux is still transcribing. Poll in the background and
+        // load it automatically the moment it's done, so the host doesn't have
+        // to keep clicking.
+        setTranscriptPreparing(true);
+        toast.info("Preparing transcript from your video — we'll load it automatically when it's ready (usually a few minutes).");
+        const started = Date.now();
+        const poll = async () => {
+          if (Date.now() - started > 12 * 60 * 1000) {
+            setTranscriptPreparing(false);
+            toast.error("Transcript is taking unusually long — try again shortly, or paste your script.");
+            return;
+          }
+          try {
+            const s = await checkTranscriptOnce();
+            if (s === "ready") { setTranscriptPreparing(false); return; }
+            if (s === "errored") { setTranscriptPreparing(false); toast.error("Transcript generation failed for this video."); return; }
+          } catch { /* transient — keep polling */ }
+          transcriptPollRef.current = setTimeout(poll, 15000);
+        };
+        transcriptPollRef.current = setTimeout(poll, 15000);
       }
     } catch (err) {
       toast.error((err as Error).message);
@@ -273,6 +305,8 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
         : { webinarId, accessToken, script, durationMinutes: durationMin, webinarTitle: title, country };
 
       // Safety cap so a persistent rate-limit can't loop forever.
+      let stalls = 0;
+      let rateLimited = false;
       while (calls < 120) {
         calls++;
         const res = await generate({ data: { ...base, fromChunk, recentNames } });
@@ -280,10 +314,21 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
         recentNames = res.recentNames ?? [];
         totalChunks = res.totalChunks;
         if (res.nextChunk == null) { setProgress(100); break; }
+
+        // No forward progress = the AI provider is throttling this segment.
+        // Don't spin forever on a frozen bar: retry a couple of times, then stop
+        // and keep whatever we already have.
+        if (res.nextChunk === fromChunk && res.messages.length === 0) {
+          stalls++;
+          if (stalls >= 2) { rateLimited = true; break; }
+        } else {
+          stalls = 0;
+        }
+
         setProgress(Math.min(99, Math.round((res.nextChunk / Math.max(1, totalChunks)) * 100)));
         fromChunk = res.nextChunk;
-        // Brief pace so Groq's per-minute limit can recover between batches.
-        await new Promise((r) => setTimeout(r, 1200));
+        // Brief pace between batches.
+        await new Promise((r) => setTimeout(r, 800));
       }
 
       // Order everything and enforce a minimum 1s gap (batch boundaries collide).
@@ -294,7 +339,14 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
         if (!prev || m.video_offset_seconds - prev.video_offset_seconds >= 1) deduped.push(m);
       }
       setPreview(deduped);
-      toast.success(`${deduped.length} messages generated — review and save.`);
+      if (rateLimited) {
+        toast.warning(
+          `The AI hit a temporary rate limit — kept ${deduped.length} messages. Wait a minute, then Generate again for a full run.`,
+          { duration: 8000 },
+        );
+      } else {
+        toast.success(`${deduped.length} messages generated — review and save.`);
+      }
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -366,14 +418,20 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
         <div className={!planLoading && !isPro ? "space-y-3 pointer-events-none opacity-40" : "space-y-3"}>
         {muxAssetId && !transcriptCues && (
           <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2">
-            <Button variant="outline" size="sm" onClick={handleUseTranscript} disabled={checkingTranscript}>
-              {checkingTranscript ? (
+            <Button variant="outline" size="sm" onClick={handleUseTranscript} disabled={checkingTranscript || transcriptPreparing}>
+              {transcriptPreparing ? (
+                <><div className="mr-1.5 h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" /> Preparing transcript…</>
+              ) : checkingTranscript ? (
                 <><div className="mr-1.5 h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" /> Checking…</>
               ) : (
                 <><Film className="mr-1.5 h-3.5 w-3.5" /> Use video transcript</>
               )}
             </Button>
-            <span className="text-xs text-muted-foreground">Auto-generated from your uploaded video — no script needed</span>
+            <span className="text-xs text-muted-foreground">
+              {transcriptPreparing
+                ? "Mux is transcribing your video — this loads automatically when ready. You can keep this tab open."
+                : "Auto-generated from your uploaded video — no script needed"}
+            </span>
           </div>
         )}
 
@@ -452,9 +510,14 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
         </div>
 
         <p className="text-xs text-muted-foreground">
-          Generates a rolling chat — roughly one message every 6 seconds, tightly correlated to
-          what's being said at each moment (~{Math.max(0, Math.round((durationMin * 60 - 60) / 6))} messages for this {durationMin}-minute video).
-          Generation runs in the background with a progress bar; longer videos take a couple of minutes.
+          Generates a rolling chat correlated to what's being said, spread across the video
+          (~{(() => {
+            const span = Math.max(0, durationMin * 60 - 60);
+            const n = Math.min(8, Math.max(1, Math.ceil(span / 300)));
+            const per = Math.min(50, Math.max(1, Math.round(span / n / 6)));
+            return n * per;
+          })()} messages for this {durationMin}-minute video).
+          Runs in the background with a progress bar — usually well under a minute.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <Button onClick={handleGenerate} disabled={busy || !isPro || (!transcriptCues && !script.trim())} className="bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">
@@ -466,7 +529,7 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
               <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
                 <div className="h-full rounded-full bg-gradient-primary transition-all duration-500" style={{ width: `${progress}%` }} />
               </div>
-              <p className="mt-1 text-xs text-muted-foreground">Longer videos take a few minutes — keep this tab open.</p>
+              <p className="mt-1 text-xs text-muted-foreground">Almost there — keep this tab open.</p>
             </div>
           )}
         </div>
@@ -557,6 +620,7 @@ function WebinarDetail() {
   const navigate = useNavigate();
   const matchRoute = useMatchRoute();
   const qc = useQueryClient();
+  const { isPro } = useUserPlan();
 
   const isNested =
     !!matchRoute({ to: "/dashboard/webinars/$id/live", params: { id } }) ||
@@ -635,6 +699,7 @@ function WebinarDetail() {
 
   // Simulated viewers (paid boost)
   const buyViewers = useServerFn(initializeViewerBoostCheckout);
+  const verifyBoost = useServerFn(verifyViewerBoost);
   const [boostQty, setBoostQty] = useState(100);
   const [boostBusy, setBoostBusy] = useState(false);
 
@@ -644,11 +709,12 @@ function WebinarDetail() {
       const { data: sess } = await supabase.auth.getSession();
       const accessToken = sess.session?.access_token;
       if (!accessToken) throw new Error("Not signed in");
+      const qty = Math.max(100, Math.round((boostQty || 0) / 100) * 100);
       const { authorizationUrl } = await buyViewers({
         data: {
           accessToken,
           webinarId: id,
-          quantity: boostQty,
+          quantity: qty,
           callbackUrl: `${window.location.origin}/dashboard/webinars/${id}?boost=success`,
         },
       });
@@ -659,17 +725,38 @@ function WebinarDetail() {
     }
   }
 
-  // After returning from Paystack, poll the webinar row until the webhook lands.
+  // After returning from Paystack, verify the payment directly (don't depend on
+  // the webhook) and credit the viewers, then refresh the count.
   useEffect(() => {
     if (typeof window === "undefined") return;
-    if (!new URLSearchParams(window.location.search).has("boost")) return;
-    toast.success("Payment received — updating your viewer count…");
-    let n = 0;
-    const iv = setInterval(() => {
-      qc.invalidateQueries({ queryKey: ["webinar", id] });
-      if (++n >= 6) clearInterval(iv);
-    }, 2000);
-    return () => clearInterval(iv);
+    const sp = new URLSearchParams(window.location.search);
+    if (!sp.has("boost")) return;
+    const reference = sp.get("reference") || sp.get("trxref");
+    // Clean the query string so a refresh doesn't re-run this.
+    window.history.replaceState({}, "", window.location.pathname);
+    (async () => {
+      try {
+        const sess = await supabase.auth.getSession();
+        const accessToken = sess.data.session?.access_token;
+        if (accessToken && reference) {
+          const r = await verifyBoost({ data: { accessToken, reference } });
+          if (r.credited) {
+            toast.success(`Payment confirmed — added ${r.quantity} simulated viewers.`);
+          } else {
+            toast.error("We couldn't confirm that payment yet. If you were charged, it'll update shortly.");
+          }
+        }
+      } catch {
+        toast.error("Could not verify the payment. If you were charged, refresh in a minute.");
+      } finally {
+        // Refresh a few times to catch the webhook too.
+        let n = 0;
+        const iv = setInterval(() => {
+          qc.invalidateQueries({ queryKey: ["webinar", id] });
+          if (++n >= 5) clearInterval(iv);
+        }, 2000);
+      }
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -681,6 +768,7 @@ function WebinarDetail() {
   const createUpload = useServerFn(createMuxUpload);
   const getUploadStatus = useServerFn(getMuxUploadStatus);
   const deleteAsset = useServerFn(deleteMuxAsset);
+  const ytDuration = useServerFn(fetchYouTubeDuration);
 
   async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -763,17 +851,33 @@ function WebinarDetail() {
   }, [webinar]);
 
   const saveYoutube = useMutation({
-    mutationFn: async (value: string) => {
+    mutationFn: async (value: string): Promise<number | null> => {
       const v = value.trim() || null;
       if (v && !parseYouTubeId(v)) throw new Error("Invalid YouTube URL");
-      const { error } = await supabase
-        .from("webinars")
-        .update({ youtube_url: v })
-        .eq("id", id);
+
+      // Auto-detect the video's real length so duration_min matches (drives chat
+      // timing, replay, and pay-button auto-show). Live/premiere URLs return
+      // null — we leave the existing duration alone in that case.
+      let detectedMin: number | null = null;
+      if (v) {
+        try {
+          const { seconds } = await ytDuration({ data: { url: v } });
+          if (seconds && seconds > 0) detectedMin = Math.max(1, Math.round(seconds / 60));
+        } catch { /* non-fatal — save the URL without touching duration */ }
+      }
+
+      const update: Record<string, unknown> = { youtube_url: v };
+      if (detectedMin != null) update.duration_min = detectedMin;
+      const { error } = await supabase.from("webinars").update(update).eq("id", id);
       if (error) throw error;
+      return detectedMin;
     },
-    onSuccess: () => {
-      toast.success("Saved");
+    onSuccess: (detectedMin) => {
+      toast.success(
+        detectedMin != null
+          ? `Saved — duration set to ${detectedMin} min from the video`
+          : "Saved",
+      );
       qc.invalidateQueries({ queryKey: ["webinar", id] });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -814,6 +918,30 @@ function WebinarDetail() {
     if (error) return toast.error(error.message);
     toast.success("Webinar deleted");
     navigate({ to: "/dashboard" });
+  }
+
+  function exportRegistrationsCsv() {
+    if (!isPro) {
+      toast.error("Exporting your registrant list is a Pro feature. Upgrade to unlock it.");
+      return;
+    }
+    const rows = registrations ?? [];
+    if (!rows.length) return toast.error("No registrations to export yet.");
+    // CSV-escape: wrap in quotes and double any inner quotes.
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const header = ["Name", "Email", "Phone", "Registered At"];
+    const lines = rows.map((r: any) =>
+      [r.name ?? "", r.email ?? "", r.phone ?? "", new Date(r.registered_at).toISOString()].map(esc).join(","),
+    );
+    // Prepend BOM so Excel opens UTF-8 (accented names) correctly.
+    const csv = "﻿" + [header.map(esc).join(","), ...lines].join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${webinar.slug}-registrations.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${rows.length} registrant${rows.length === 1 ? "" : "s"}.`);
   }
 
   return (
@@ -956,7 +1084,19 @@ function WebinarDetail() {
 
           {/* Recent registrations */}
           <div className="rounded-xl border border-border bg-card p-5 shadow-card">
-            <h2 className="mb-4 text-base font-semibold">Recent registrations</h2>
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 className="text-base font-semibold">Recent registrations</h2>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={exportRegistrationsCsv}
+                disabled={!registrations?.length}
+                title={isPro ? "Download all registrants as CSV" : "Pro feature — upgrade to export"}
+              >
+                {isPro ? <Upload className="mr-1.5 h-3.5 w-3.5" /> : <Lock className="mr-1.5 h-3.5 w-3.5" />}
+                Export CSV
+              </Button>
+            </div>
             {!registrations?.length ? (
               <p className="text-sm text-muted-foreground">No registrations yet — share your link to start collecting signups.</p>
             ) : (
@@ -965,7 +1105,9 @@ function WebinarDetail() {
                   <div key={r.id} className="flex items-center justify-between py-3">
                     <div>
                       <div className="text-sm font-medium">{r.name || r.email}</div>
-                      <div className="text-xs text-muted-foreground">{r.email}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {r.email}{(r as any).phone ? ` · ${(r as any).phone}` : ""}
+                      </div>
                     </div>
                     <div className="text-xs text-muted-foreground">{new Date(r.registered_at).toLocaleString()}</div>
                   </div>
@@ -1088,15 +1230,41 @@ function WebinarDetail() {
             </div>
             <div className="space-y-3">
               <div className="space-y-1.5">
-                <Label className="text-xs">Viewers to add</Label>
-                <Input
-                  type="number"
-                  min={100}
-                  step={100}
-                  value={boostQty}
-                  onChange={(e) => setBoostQty(Math.max(100, Math.round((Number(e.target.value) || 0) / 100) * 100))}
-                  className="text-sm"
-                />
+                <Label className="text-xs">Viewers to add (steps of 100)</Label>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="shrink-0"
+                    aria-label="Decrease by 100"
+                    onClick={() => setBoostQty((q) => Math.max(100, q - 100))}
+                  >
+                    −
+                  </Button>
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={100}
+                    step={100}
+                    value={boostQty}
+                    // Free typing while focused; snap to the nearest 100 on blur so
+                    // mobile keypads aren't fighting a mid-type rounding.
+                    onChange={(e) => setBoostQty(Number(e.target.value) || 0)}
+                    onBlur={(e) => setBoostQty(Math.max(100, Math.round((Number(e.target.value) || 0) / 100) * 100))}
+                    className="text-center text-sm"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="shrink-0"
+                    aria-label="Increase by 100"
+                    onClick={() => setBoostQty((q) => Math.max(100, q) + 100)}
+                  >
+                    +
+                  </Button>
+                </div>
               </div>
               <Button
                 size="sm"

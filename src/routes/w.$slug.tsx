@@ -69,6 +69,7 @@ function RegistrationForm() {
   const { webinar } = Route.useLoaderData();
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ token: string } | null>(null);
   const [occurrences, setOccurrences] = useState<Occurrence[]>([]);
@@ -121,6 +122,7 @@ function RegistrationForm() {
         _webinar_id: webinar.id,
         _email: email,
         _name: name || undefined,
+        _phone: phone.trim() || undefined,
         _occurrence_id: webinar.is_automated ? selectedOcc : undefined,
       });
       if (error) throw error;
@@ -242,6 +244,10 @@ function RegistrationForm() {
                   <div className="space-y-1.5">
                     <Label htmlFor="r-email">Email</Label>
                     <Input id="r-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="r-phone">Phone / WhatsApp</Label>
+                    <Input id="r-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="e.g. 0803 123 4567" />
                   </div>
                   <Button type="submit" disabled={busy || (webinar.is_automated && occurrences.length === 0)} className="w-full bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">
                     {busy ? "Registering…" : "Register for free"}

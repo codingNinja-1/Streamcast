@@ -5,7 +5,11 @@ import { toast } from "sonner";
 
 // How long to hold a replay chat message back after its recorded moment, so
 // reactions trail the content like real viewers instead of appearing early.
-const REACTION_DELAY_SECONDS = 5;
+// The AI anchors each message to the transcript cue it reacts to, and a cue's
+// timestamp is when the speaker *starts* that sentence — so a believable
+// reaction lands only after the sentence finishes (~4s) plus read-and-type
+// time (~6s). At 5s the chat visibly ran ahead of the speaker.
+const REACTION_DELAY_SECONDS = 10;
 
 type Message = {
   id: number;
@@ -39,6 +43,11 @@ export function ChatPanel({
   const [name, setName] = useState(() => localStorage.getItem("chat_display_name") ?? "");
   const [nameConfirmed, setNameConfirmed] = useState(() => !!localStorage.getItem("chat_display_name"));
   const bottomRef = useRef<HTMLDivElement>(null);
+  // Ids that arrived over realtime during THIS session = genuinely-live posts.
+  // Pre-generated AI chat is loaded in the initial history query, never over
+  // realtime, so this cleanly separates "someone just typed" from "scripted
+  // reaction". Live posts skip the reaction delay and appear immediately.
+  const liveIdsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -72,21 +81,37 @@ export function ChatPanel({
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "chat_messages", filter: `webinar_id=eq.${webinarId}` },
-        (payload) => setMessages((prev) => [...prev, payload.new as Message])
+        (payload) => {
+          const m = payload.new as Message;
+          liveIdsRef.current.add(m.id);
+          setMessages((prev) => (prev.some((p) => p.id === m.id) ? prev : [...prev, m]));
+        }
       )
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
   }, [webinarId, since, videoTime == null]);
 
-  // Video mode: reveal only messages that have a recorded offset and have been "reached" by the video.
-  // A small reaction delay holds each message back a few seconds so reactions
-  // trail the content (like real viewers who react AFTER hearing something)
-  // instead of appearing ahead of the point being made.
-  // Pre-show (videoTime=null, no since): show nothing — video hasn't started.
-  // Non-simulated live (since set, videoTime=null): show all (already filtered by since in query).
+  // Video mode: reveal messages "reached" by the video timeline.
+  // - Pre-generated AI chat is held back by REACTION_DELAY_SECONDS so reactions
+  //   trail the content instead of appearing ahead of the point being made.
+  // - Live posts (arrived over realtime this session) show immediately — they're
+  //   real, not scripted, so no delay.
+  // Ordering is by the moment each message *reveals* (offset, plus the delay for
+  // AI), not DB insert time — otherwise a live post (inserted "now") sinks below
+  // AI messages that belong later in the video. Pre-show (videoTime=null, no
+  // since): show nothing. Non-simulated live (since set): show all, insert order.
+  const revealKey = (m: Message) => {
+    const off = m.video_offset_seconds ?? 0;
+    return liveIdsRef.current.has(m.id) ? off : off + REACTION_DELAY_SECONDS;
+  };
   const visibleMessages = videoTime != null
-    ? messages.filter((m) => m.video_offset_seconds != null && m.video_offset_seconds + REACTION_DELAY_SECONDS <= videoTime)
+    ? messages
+        .filter((m) =>
+          liveIdsRef.current.has(m.id) ||
+          (m.video_offset_seconds != null && m.video_offset_seconds + REACTION_DELAY_SECONDS <= videoTime)
+        )
+        .sort((a, b) => revealKey(a) - revealKey(b) || a.id - b.id)
     : since
     ? messages
     : [];

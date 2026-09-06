@@ -8,6 +8,7 @@ import { useIsAdmin } from "@/hooks/use-is-admin";
 import { StatusBadge } from "@/components/webinar-status";
 import { Button } from "@/components/ui/button";
 import { getBillingOverview } from "@/lib/admin-billing.functions";
+import { getAdminUsers } from "@/lib/admin-users.functions";
 import { toast } from "sonner";
 
 const PRO_PRICE_NAIRA = 5000;
@@ -42,7 +43,21 @@ function AdminPage() {
   const qc = useQueryClient();
   const [endingId, setEndingId] = useState<string | null>(null);
   const [emailFilter, setEmailFilter] = useState<"pending" | "sent" | "failed" | null>(null);
+  const [userFilter, setUserFilter] = useState<"all" | "pro" | "free">("all");
   const fetchBilling = useServerFn(getBillingOverview);
+  const fetchUsers = useServerFn(getAdminUsers);
+
+  const { data: users } = useQuery({
+    queryKey: ["admin-users"],
+    enabled: isAdmin,
+    queryFn: async () => {
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) throw new Error("Not signed in");
+      return fetchUsers({ data: { accessToken } });
+    },
+    refetchInterval: 60000,
+  });
 
   const { data: subscriptions } = useQuery({
     queryKey: ["admin-subscriptions"],
@@ -331,6 +346,72 @@ function AdminPage() {
           </div>
         </div>
       )}
+
+      {/* Users */}
+      {(() => {
+        const list = users ?? [];
+        const proCount = list.filter((u) => u.plan === "pro").length;
+        const freeCount = list.length - proCount;
+        const shown = userFilter === "all" ? list : list.filter((u) => u.plan === userFilter);
+        return (
+          <>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="flex items-center gap-2 text-lg font-semibold"><Users className="h-4 w-4" /> Users</h2>
+              <div className="flex gap-1.5 text-xs">
+                {([["all", `All ${list.length}`], ["pro", `Pro ${proCount}`], ["free", `Free ${freeCount}`]] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => setUserFilter(key)}
+                    className={`rounded-full px-3 py-1 ${userFilter === key ? "bg-primary text-primary-foreground" : "border border-border text-muted-foreground hover:text-foreground"}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="mb-8 overflow-hidden rounded-xl border border-border bg-card">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-sm">
+                  <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
+                    <tr>
+                      <th className="p-3">Email</th>
+                      <th className="p-3">Name</th>
+                      <th className="p-3">Plan</th>
+                      <th className="p-3">Webinars</th>
+                      <th className="p-3">Joined</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.length === 0 ? (
+                      <tr><td colSpan={5} className="p-4 text-center text-muted-foreground">{users ? "No users." : "Loading…"}</td></tr>
+                    ) : shown.map((u) => (
+                      <tr key={u.id} className="border-b border-border/50 last:border-0">
+                        <td className="p-3">
+                          <a href={`mailto:${u.email}`} className="text-primary hover:underline">{u.email || "—"}</a>
+                          {u.isAdmin && <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-500">ADMIN</span>}
+                        </td>
+                        <td className="p-3 text-muted-foreground">{u.displayName || "—"}</td>
+                        <td className="p-3">
+                          {u.plan === "pro" ? (
+                            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-500">Pro</span>
+                          ) : (
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Free</span>
+                          )}
+                          {u.subscriptionStatus && u.subscriptionStatus !== "active" && (
+                            <span className="ml-1 text-[10px] text-muted-foreground">({u.subscriptionStatus})</span>
+                          )}
+                        </td>
+                        <td className="p-3 text-muted-foreground">{u.webinarCount}</td>
+                        <td className="p-3 text-muted-foreground">{new Date(u.createdAt).toLocaleDateString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        );
+      })()}
 
       {/* All webinars */}
       <h2 className="mb-3 text-lg font-semibold">All webinars</h2>

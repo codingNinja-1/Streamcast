@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import crypto from "node:crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { notifyAdmins, naira } from "@/lib/admin-notify";
 
 type PaystackEvent = {
   event: string;
@@ -98,6 +99,11 @@ async function routeEvent(evt: PaystackEvent) {
           const isNew = await recordTransaction(evt, userId);
           if (isNew) {
             await supabaseAdmin.rpc("add_simulated_viewers" as any, { _webinar_id: webinarId, _qty: Math.floor(qty) });
+            await notifyAdmins(
+              `💰 Convo: viewer boost — ${naira(evt.data.amount)}`,
+              `<p><b>${evt.data.customer?.email ?? "A host"}</b> bought <b>${Math.floor(qty)}</b> simulated viewers for <b>${naira(evt.data.amount)}</b>.</p>
+               <p>Webinar: ${webinarId}<br/>Reference: ${evt.data.reference}</p>`,
+            );
           }
         }
         return;
@@ -109,7 +115,14 @@ async function routeEvent(evt: PaystackEvent) {
         paystack_customer_code: evt.data.customer?.customer_code ?? null,
         last_transaction_reference: evt.data.reference ?? null,
       });
-      await recordTransaction(evt, userId);
+      const subIsNew = await recordTransaction(evt, userId);
+      if (subIsNew) {
+        await notifyAdmins(
+          `💳 Convo: Pro payment — ${naira(evt.data.amount)}`,
+          `<p><b>${evt.data.customer?.email ?? "A user"}</b> paid <b>${naira(evt.data.amount)}</b> for Convo Pro.</p>
+           <p>Reference: ${evt.data.reference}</p>`,
+        );
+      }
       return;
     }
     case "subscription.create": {

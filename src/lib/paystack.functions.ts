@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { notifyAdmins, naira } from "@/lib/admin-notify";
 import type { Database } from "@/integrations/supabase/types";
 
 async function getVerifiedUser(accessToken: string) {
@@ -147,6 +148,11 @@ export const verifyViewerBoost = createServerFn({ method: "POST" })
     const isNew = Array.isArray(inserted) && inserted.length > 0;
     if (isNew) {
       await supabaseAdmin.rpc("add_simulated_viewers" as any, { _webinar_id: webinarId, _qty: qty });
+      await notifyAdmins(
+        `💰 Convo: viewer boost — ${naira(tx.amount)}`,
+        `<p><b>${tx.customer?.email ?? "A host"}</b> bought <b>${qty}</b> simulated viewers for <b>${naira(tx.amount)}</b>.</p>
+         <p>Webinar: ${webinarId}<br/>Reference: ${tx.reference}</p>`,
+      );
     }
     return { credited: true, quantity: qty };
   });

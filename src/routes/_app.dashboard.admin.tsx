@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { getBillingOverview } from "@/lib/admin-billing.functions";
-import { getAdminUsers } from "@/lib/admin-users.functions";
+import { getAdminUsers, getReferralAudit } from "@/lib/admin-users.functions";
 import { toast } from "sonner";
 
 function naira(kobo: number) {
@@ -48,6 +48,7 @@ function AdminPage() {
   const [userFilter, setUserFilter] = useState<"all" | "pro" | "free">("all");
   const fetchBilling = useServerFn(getBillingOverview);
   const fetchUsers = useServerFn(getAdminUsers);
+  const fetchReferralAudit = useServerFn(getReferralAudit);
 
   const { data: users } = useQuery({
     queryKey: ["admin-users"],
@@ -57,6 +58,18 @@ function AdminPage() {
       const accessToken = sess.session?.access_token;
       if (!accessToken) throw new Error("Not signed in");
       return fetchUsers({ data: { accessToken } });
+    },
+    refetchInterval: 60000,
+  });
+
+  const { data: referralAudit } = useQuery({
+    queryKey: ["admin-referral-audit"],
+    enabled: isAdmin,
+    queryFn: async () => {
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) throw new Error("Not signed in");
+      return fetchReferralAudit({ data: { accessToken } });
     },
     refetchInterval: 60000,
   });
@@ -417,6 +430,44 @@ function AdminPage() {
           </>
         );
       })()}
+
+      {/* Referral audit */}
+      {(referralAudit?.length ?? 0) > 0 && (
+        <>
+          <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><Gift className="h-4 w-4" /> Referrals</h2>
+          <div className="mb-8 space-y-3">
+            {referralAudit!.map((r) => (
+              <div key={r.referrerId} className="overflow-hidden rounded-xl border border-border bg-card">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-2.5">
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className="font-medium">{r.referrerEmail}</span>
+                    {r.referrerIsPro
+                      ? <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-500">PRO</span>
+                      : <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">FREE</span>}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {r.totalReferred} referred · {r.qualified} became Pro · {r.rewarded} rewarded
+                  </div>
+                </div>
+                <div className="divide-y divide-border/50">
+                  {r.referred.map((u, i) => (
+                    <div key={i} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
+                      <span className="truncate text-muted-foreground">{u.email}</span>
+                      <div className="flex shrink-0 items-center gap-1.5 text-[10px]">
+                        {u.isPro
+                          ? <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-500">Pro</span>
+                          : <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">Free</span>}
+                        {u.qualified && <span className="rounded-full bg-primary/15 px-2 py-0.5 font-medium text-primary">Qualified</span>}
+                        {u.rewarded && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-500">Rewarded</span>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
 
       {/* All webinars */}
       <h2 className="mb-3 text-lg font-semibold">All webinars</h2>

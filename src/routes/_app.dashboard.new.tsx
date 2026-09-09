@@ -4,6 +4,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { ArrowLeft, CheckCircle2, Plus, Upload, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { useUserPlan } from "@/hooks/use-user-plan";
+import { Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,6 +27,7 @@ const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 function NewWebinar() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { isPro } = useUserPlan();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [date, setDate] = useState(() => {
@@ -240,10 +243,27 @@ function NewWebinar() {
 
         <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 p-4">
           <div>
-            <div className="font-medium">Automated (recurring)</div>
-            <div className="text-xs text-muted-foreground">Auto-starts on a schedule with a YouTube video — no host needed.</div>
+            <div className="flex items-center gap-1.5 font-medium">
+              Automated (recurring)
+              {!isPro && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                  <Sparkles className="h-3 w-3" /> PRO
+                </span>
+              )}
+            </div>
+            <div className="text-xs text-muted-foreground">
+              Auto-starts on a schedule with a video — no host needed.
+              {!isPro && <> <Link to="/dashboard/billing" className="text-primary underline">Upgrade to Pro</Link> to unlock.</>}
+            </div>
           </div>
-          <Switch checked={isAutomated} onCheckedChange={setIsAutomated} />
+          <Switch
+            checked={isAutomated}
+            disabled={!isPro}
+            onCheckedChange={(v) => {
+              if (!isPro) { toast.error("Recurring webinars are a Pro feature. Upgrade to unlock."); return; }
+              setIsAutomated(v);
+            }}
+          />
         </div>
 
         {!isAutomated ? (

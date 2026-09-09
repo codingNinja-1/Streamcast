@@ -93,3 +93,75 @@ export const getAdminUsers = createServerFn({ method: "POST" })
       // Pro first, then newest.
       .sort((a, b) => (a.plan === b.plan ? (a.createdAt < b.createdAt ? 1 : -1) : a.plan === "pro" ? -1 : 1));
   });
+
+// id → { email, isPro } across all auth users (paginated). Used by the audit.
+async function loadUserMap(): Promise<Map<string, { email: string; isPro: boolean }>> {
+  const map = new Map<string, { email: string; isPro: boolean }>();
+  for (let page = 1; page <= 50; page++) {
+    const { data: res, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage: 200 });
+    if (error) throw new Error(error.message);
+    for (const u of res.users) map.set(u.id, { email: u.email ?? "", isPro: false });
+    if (res.users.length < 200) break;
+  }
+  const { data: subs } = await supabaseAdmin
+    .from("subscriptions" as any).select("user_id,status");
+  for (const s of (subs ?? []) as any[]) {
+    const entry = map.get(s.user_id);
+    if (entry && (s.status === "active" || s.status === "non_renewing")) entry.isPro = true;
+  }
+  return map;
+}
+
+export type ReferralAuditRow = {
+  referrerId: string;
+  referrerEmail: string;
+  referrerIsPro: boolean;
+  totalReferred: number;
+  qualified: number;
+  rewarded: number;
+  referred: { email: string; isPro: boolean; qualified: boolean; rewarded: boolean; createdAt: string }[];
+};
+
+// Who referred whom — grouped by referrer, with each referred user's Pro status
+// and whether they've qualified/been rewarded. Admin only.
+export const getReferralAudit = createServerFn({ method: "POST" })
+  .inputValidator(z.object({ accessToken: z.string().min(1) }).parse)
+  .handler(async ({ data }): Promise<ReferralAuditRow[]> => {
+    await assertAdmin(data.accessToken);
+
+    const { data: refs, error } = await supabaseAdmin
+      .from("referrals" as any)
+      .select("referrer_id,referred_user_id,qualified_at,rewarded_at,created_at")
+      .order("created_at", { ascending: false });
+    if (error) throw new Error(error.message);
+    const rows = (refs ?? []) as any[];
+    if (rows.length === 0) return [];
+
+    const users = await loadUserMap();
+    const byReferrer = new Map<string, ReferralAuditRow>();
+    for (const r of rows) {
+      let group = byReferrer.get(r.referrer_id);
+      if (!group) {
+        const ru = users.get(r.referrer_id);
+        group = {
+          referrerId: r.referrer_id,
+          referrerEmail: ru?.email ?? r.referrer_id,
+          referrerIsPro: ru?.isPro ?? false,
+          totalReferred: 0, qualified: 0, rewarded: 0, referred: [],
+        };
+        byReferrer.set(r.referrer_id, group);
+      }
+      const ru = users.get(r.referred_user_id);
+      group.totalReferred++;
+      if (r.qualified_at) group.qualified++;
+      if (r.rewarded_at) group.rewarded++;
+      group.referred.push({
+        email: ru?.email ?? r.referred_user_id,
+        isPro: ru?.isPro ?? false,
+        qualified: !!r.qualified_at,
+        rewarded: !!r.rewarded_at,
+        createdAt: r.created_at,
+      });
+    }
+    return [...byReferrer.values()].sort((a, b) => b.totalReferred - a.totalReferred);
+  });

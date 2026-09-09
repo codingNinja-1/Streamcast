@@ -626,17 +626,18 @@ function WebinarDetail() {
     !!matchRoute({ to: "/dashboard/webinars/$id/live", params: { id } }) ||
     !!matchRoute({ to: "/dashboard/webinars/$id/edit", params: { id } });
 
-  const { data: webinar, isLoading } = useQuery({
+  const { data: webinar, isLoading, isError } = useQuery({
     queryKey: ["webinar", id],
     enabled: !isNested,
     queryFn: async () => {
-      const { data: { user } } = await supabase.auth.getUser();
+      // No host_id filter: RLS decides visibility, so a host sees their own and
+      // an admin can view any (non-draft) webinar. maybeSingle avoids throwing
+      // on no-row (which would leave the page stuck on "Loading…").
       const { data, error } = await supabase
         .from("webinars")
         .select("*")
         .eq("id", id)
-        .eq("host_id", user!.id)
-        .single();
+        .maybeSingle();
       if (error) throw error;
       return data;
     },
@@ -901,8 +902,20 @@ function WebinarDetail() {
 
   if (isNested) return <Outlet />;
 
-  if (isLoading || !webinar) {
+  if (isLoading) {
     return <div className="p-10 text-center text-muted-foreground">Loading…</div>;
+  }
+
+  if (isError || !webinar) {
+    return (
+      <div className="mx-auto max-w-md p-10 text-center">
+        <h1 className="text-lg font-semibold">Webinar not found</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          It may have been deleted, or you don't have access to it.
+        </p>
+        <Link to="/dashboard" className="mt-4 inline-block text-sm text-primary underline">Back to webinars</Link>
+      </div>
+    );
   }
 
   const publicUrl = `${window.location.origin}/w/${webinar.slug}`;

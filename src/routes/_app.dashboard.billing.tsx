@@ -188,23 +188,17 @@ function BillingPage() {
         </div>
       </div>
 
-      {/* Refer & earn */}
-      {referral?.code && (
+      {/* Refer & earn — only visible when the admin has activated the program */}
+      {config.referral_enabled && referral?.code && (
         <div className="mt-6 rounded-xl border border-border bg-card p-6 shadow-card">
           <div className="flex items-center gap-1.5">
             <Gift className="h-4 w-4 text-primary" />
             <h2 className="text-lg font-semibold">Refer &amp; earn</h2>
           </div>
-          {config.referral_enabled ? (
-            <p className="mt-1 text-sm text-muted-foreground">
-              Refer <b>{config.referral_threshold}</b> people who sign up and get{" "}
-              <b>1 {config.referral_reward_period} of Pro free</b>. Repeats every {config.referral_threshold}.
-            </p>
-          ) : (
-            <p className="mt-1 text-sm text-muted-foreground">
-              Share your link — every signup is tracked to you, ready for when rewards go live.
-            </p>
-          )}
+          <p className="mt-1 text-sm text-muted-foreground">
+            Refer <b>{config.referral_threshold}</b> people who upgrade to Pro and get{" "}
+            <b>1 {config.referral_reward_period} of Pro free</b>. Repeats every {config.referral_threshold}.
+          </p>
 
           <div className="mt-4 flex items-center gap-2">
             <input

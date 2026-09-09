@@ -123,6 +123,8 @@ async function routeEvent(evt: PaystackEvent) {
            <p>Reference: ${evt.data.reference}</p>`,
         );
       }
+      // Referral only counts once the referred user becomes Pro.
+      await supabaseAdmin.rpc("qualify_referral" as any, { _referred: userId });
       return;
     }
     case "subscription.create": {

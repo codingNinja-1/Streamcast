@@ -73,6 +73,8 @@ end $$;
 
 -- Summary: "pending" now means qualified-but-not-yet-rewarded (counts toward
 -- the next reward); "total" is everyone referred (signed up).
+-- Return type changed (added `qualified`), so drop the old signature first.
+drop function if exists public.get_referral_summary();
 create or replace function public.get_referral_summary()
 returns table(code text, total integer, qualified integer, rewarded integer, pending integer)
 language sql security definer set search_path = public as $$

@@ -31,12 +31,19 @@ export const initializeSubscriptionCheckout = createServerFn({ method: "POST" })
     const planCode = process.env.PAYSTACK_PLAN_CODE;
     if (!planCode) throw new Error("Paystack plan is not configured");
 
+    // Amount comes from the admin-editable app_config (falls back to ₦5,000).
+    // NOTE: the Paystack PLAN's own amount governs recurring charges, so when the
+    // price is changed here the matching Paystack plan must be updated too.
+    const { data: cfg } = await supabaseAdmin
+      .from("app_config" as any).select("pro_price_naira").eq("id", true).maybeSingle();
+    const priceNaira = (cfg as { pro_price_naira?: number } | null)?.pro_price_naira ?? 5000;
+
     const res = await fetch("https://api.paystack.co/transaction/initialize", {
       method: "POST",
       headers: paystackHeaders(),
       body: JSON.stringify({
         email,
-        amount: 500000, // ₦5,000 in kobo (must match the Paystack plan amount)
+        amount: priceNaira * 100, // kobo (should match the Paystack plan amount)
         plan: planCode,
         currency: "NGN",
         callback_url: data.callbackUrl,

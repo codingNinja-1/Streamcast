@@ -18,6 +18,23 @@ export function AppShell() {
     }
   }, [loading, user, navigate, location.pathname]);
 
+  // Consume a stashed referral code once authenticated (works whether or not
+  // email confirmation delayed the session). record_referral is idempotent and
+  // ignores self-referrals / invalid codes server-side.
+  useEffect(() => {
+    if (!user) return;
+    let code: string | null = null;
+    try { code = localStorage.getItem("convo_ref"); } catch { /* ignore */ }
+    if (!code) return;
+    (async () => {
+      try {
+        await supabase.rpc("record_referral" as any, { _code: code });
+      } finally {
+        try { localStorage.removeItem("convo_ref"); } catch { /* ignore */ }
+      }
+    })();
+  }, [user]);
+
   if (loading || !user) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">

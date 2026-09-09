@@ -7,9 +7,11 @@ import { CreditCard, CheckCircle2, AlertTriangle, Sparkles } from "lucide-react"
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserPlan } from "@/hooks/use-user-plan";
+import { useAppConfig, formatNaira } from "@/hooks/use-app-config";
 import { Button } from "@/components/ui/button";
 import { initializeSubscriptionCheckout, getSubscriptionManageLink } from "@/lib/paystack.functions";
 import { toast } from "sonner";
+import { Gift, Copy } from "lucide-react";
 
 const search = z.object({ checkout: z.enum(["success"]).optional() });
 
@@ -28,6 +30,18 @@ function BillingPage() {
   const { user } = useAuth();
   const { checkout } = Route.useSearch();
   const { isPro } = useUserPlan();
+  const config = useAppConfig();
+
+  const { data: referral } = useQuery({
+    queryKey: ["referral-summary", user?.id],
+    enabled: !!user?.id,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("get_referral_summary" as any);
+      if (error) throw error;
+      const row = Array.isArray(data) ? data[0] : data;
+      return row as { code: string | null; total: number; rewarded: number; pending: number } | null;
+    },
+  });
   const initCheckout = useServerFn(initializeSubscriptionCheckout);
   const getManageLink = useServerFn(getSubscriptionManageLink);
   const [busy, setBusy] = useState(false);
@@ -143,7 +157,7 @@ function BillingPage() {
             <Sparkles className="h-4 w-4 text-primary" />
             <h2 className="text-lg font-semibold">Pro</h2>
           </div>
-          <p className="mt-1 text-2xl font-bold">₦5,000<span className="text-sm font-normal text-muted-foreground">/mo</span></p>
+          <p className="mt-1 text-2xl font-bold">{formatNaira(config.pro_price_naira)}<span className="text-sm font-normal text-muted-foreground">/mo</span></p>
           <ul className="mt-4 space-y-2 text-sm text-muted-foreground">
             <li>Everything in Free</li>
             <li>AI-generated replay chat</li>
@@ -173,6 +187,60 @@ function BillingPage() {
           )}
         </div>
       </div>
+
+      {/* Refer & earn */}
+      {referral?.code && (
+        <div className="mt-6 rounded-xl border border-border bg-card p-6 shadow-card">
+          <div className="flex items-center gap-1.5">
+            <Gift className="h-4 w-4 text-primary" />
+            <h2 className="text-lg font-semibold">Refer &amp; earn</h2>
+          </div>
+          {config.referral_enabled ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Refer <b>{config.referral_threshold}</b> people who sign up and get{" "}
+              <b>1 {config.referral_reward_period} of Pro free</b>. Repeats every {config.referral_threshold}.
+            </p>
+          ) : (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Share your link — every signup is tracked to you, ready for when rewards go live.
+            </p>
+          )}
+
+          <div className="mt-4 flex items-center gap-2">
+            <input
+              readOnly
+              value={`${typeof window !== "undefined" ? window.location.origin : "https://everconvo.com"}/login?mode=signup&ref=${referral.code}`}
+              className="flex-1 rounded-md border border-input bg-background px-3 py-2 text-sm"
+              onFocus={(e) => e.currentTarget.select()}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                navigator.clipboard.writeText(`${window.location.origin}/login?mode=signup&ref=${referral.code}`);
+                toast.success("Referral link copied");
+              }}
+            >
+              <Copy className="mr-1.5 h-3.5 w-3.5" /> Copy
+            </Button>
+          </div>
+
+          <div className="mt-4 grid grid-cols-3 gap-3 text-center">
+            <div className="rounded-lg bg-muted/40 p-3">
+              <div className="text-2xl font-semibold">{referral.total}</div>
+              <div className="text-xs text-muted-foreground">Total referred</div>
+            </div>
+            <div className="rounded-lg bg-muted/40 p-3">
+              <div className="text-2xl font-semibold">{referral.pending}</div>
+              <div className="text-xs text-muted-foreground">Toward next reward</div>
+            </div>
+            <div className="rounded-lg bg-muted/40 p-3">
+              <div className="text-2xl font-semibold">{referral.rewarded}</div>
+              <div className="text-xs text-muted-foreground">Rewarded</div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

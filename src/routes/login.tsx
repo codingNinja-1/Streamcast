@@ -12,6 +12,7 @@ import { toast } from "sonner";
 const search = z.object({
   mode: z.enum(["signin", "signup"]).optional(),
   redirect: z.string().optional(),
+  ref: z.string().optional(),
 });
 
 // Auth redirects must land on the canonical production domain, not whatever
@@ -36,8 +37,16 @@ export const Route = createFileRoute("/login")({
 });
 
 function LoginPage() {
-  const { mode = "signin", redirect } = Route.useSearch();
+  const { mode = "signin", redirect, ref } = Route.useSearch();
   const navigate = useNavigate();
+
+  // Stash a referral code so it survives the signup + email-confirmation round
+  // trip; it's consumed once the user is authenticated (see RecordReferral).
+  useEffect(() => {
+    if (ref && ref.trim()) {
+      try { localStorage.setItem("convo_ref", ref.trim()); } catch { /* private mode */ }
+    }
+  }, [ref]);
   const { user, loading } = useAuth();
   const [isSignup, setIsSignup] = useState(mode === "signup");
   const [email, setEmail] = useState("");

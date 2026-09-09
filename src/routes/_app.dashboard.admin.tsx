@@ -1,17 +1,18 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp, Settings, Gift } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { useIsAdmin } from "@/hooks/use-is-admin";
+import { useAppConfig } from "@/hooks/use-app-config";
 import { StatusBadge } from "@/components/webinar-status";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { getBillingOverview } from "@/lib/admin-billing.functions";
 import { getAdminUsers } from "@/lib/admin-users.functions";
 import { toast } from "sonner";
-
-const PRO_PRICE_NAIRA = 5000;
 
 function naira(kobo: number) {
   return `₦${(kobo / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
@@ -40,6 +41,7 @@ type SubscriptionAdminRow = {
 
 function AdminPage() {
   const { isAdmin, isLoading: checkingAdmin } = useIsAdmin();
+  const appCfg = useAppConfig();
   const qc = useQueryClient();
   const [endingId, setEndingId] = useState<string | null>(null);
   const [emailFilter, setEmailFilter] = useState<"pending" | "sent" | "failed" | null>(null);
@@ -225,6 +227,9 @@ function AdminPage() {
         <StatCard icon={<Radio className="h-3.5 w-3.5" />} label="Live right now" value={liveNowCount} highlight={liveNowCount > 0} />
       </div>
 
+      {/* Pricing + referral program settings */}
+      <AdminSettings />
+
       {/* Launch funnel + trends */}
       <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><TrendingUp className="h-4 w-4" /> Launch metrics</h2>
       <div className="mb-8 grid gap-4 md:grid-cols-2">
@@ -291,7 +296,7 @@ function AdminPage() {
         />
         <StatCard
           label="MRR"
-          value={`₦${(((subscriptions ?? []).filter((s) => s.status === "active").length) * PRO_PRICE_NAIRA).toLocaleString()}`}
+          value={`₦${(((subscriptions ?? []).filter((s) => s.status === "active").length) * appCfg.pro_price_naira).toLocaleString()}`}
         />
         <StatCard
           label="Pro subscribers"
@@ -531,6 +536,95 @@ function AdminPage() {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function AdminSettings() {
+  const qc = useQueryClient();
+  const cfg = useAppConfig();
+  const [price, setPrice] = useState<number>(cfg.pro_price_naira);
+  const [refEnabled, setRefEnabled] = useState<boolean>(cfg.referral_enabled);
+  const [threshold, setThreshold] = useState<number>(cfg.referral_threshold);
+  const [period, setPeriod] = useState<"week" | "month">(cfg.referral_reward_period);
+
+  // Sync local fields once the real config loads.
+  useEffect(() => {
+    setPrice(cfg.pro_price_naira);
+    setRefEnabled(cfg.referral_enabled);
+    setThreshold(cfg.referral_threshold);
+    setPeriod(cfg.referral_reward_period);
+  }, [cfg.pro_price_naira, cfg.referral_enabled, cfg.referral_threshold, cfg.referral_reward_period]);
+
+  const save = useMutation({
+    mutationFn: async (patch: Record<string, unknown>) => {
+      const { error } = await supabase.rpc("update_app_config" as any, patch);
+      if (error) throw error;
+    },
+    onSuccess: () => { toast.success("Saved"); qc.invalidateQueries({ queryKey: ["app-config"] }); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <div className="mb-8 grid gap-4 md:grid-cols-2">
+      {/* Pricing */}
+      <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+        <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold"><Settings className="h-4 w-4" /> Pricing</h2>
+        <p className="mb-4 text-xs text-muted-foreground">Sets the Pro price shown everywhere and used at checkout.</p>
+        <label className="text-xs font-medium text-muted-foreground">Pro plan price (₦ / month)</label>
+        <div className="mt-1.5 flex gap-2">
+          <Input type="number" min={0} step={500} value={price} onChange={(e) => setPrice(Number(e.target.value) || 0)} className="max-w-[160px]" />
+          <Button
+            onClick={() => save.mutate({ _pro_price_naira: Math.max(0, Math.round(price)) })}
+            disabled={save.isPending || price === cfg.pro_price_naira}
+          >
+            Save price
+          </Button>
+        </div>
+        <p className="mt-3 text-[11px] leading-relaxed text-amber-500">
+          ⚠️ For subscriptions, also update the amount on your Paystack plan — Paystack's recurring charge is governed by the plan, not this field.
+        </p>
+      </div>
+
+      {/* Referral program */}
+      <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+        <div className="mb-1 flex items-center justify-between">
+          <h2 className="flex items-center gap-2 text-lg font-semibold"><Gift className="h-4 w-4" /> Referral program</h2>
+          <div className="flex items-center gap-2">
+            <span className={`text-xs font-medium ${refEnabled ? "text-emerald-500" : "text-muted-foreground"}`}>{refEnabled ? "Active" : "Off"}</span>
+            <Switch checked={refEnabled} onCheckedChange={(v) => { setRefEnabled(v); save.mutate({ _referral_enabled: v }); }} />
+          </div>
+        </div>
+        <p className="mb-4 text-xs text-muted-foreground">
+          When active, a Pro host who refers the set number of signups earns 1 free {period} of Pro (repeats each batch). Referrals are tracked even while off.
+        </p>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="text-xs font-medium text-muted-foreground">Referrals needed</label>
+            <Input type="number" min={1} value={threshold} onChange={(e) => setThreshold(Math.max(1, Number(e.target.value) || 1))} className="mt-1.5" />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-muted-foreground">Reward</label>
+            <select
+              value={period}
+              onChange={(e) => setPeriod(e.target.value as "week" | "month")}
+              className="mt-1.5 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+            >
+              <option value="week">1 free week</option>
+              <option value="month">1 free month</option>
+            </select>
+          </div>
+        </div>
+        <Button
+          className="mt-3"
+          variant="outline"
+          size="sm"
+          onClick={() => save.mutate({ _referral_threshold: Math.max(1, Math.round(threshold)), _referral_reward_period: period })}
+          disabled={save.isPending || (threshold === cfg.referral_threshold && period === cfg.referral_reward_period)}
+        >
+          Save referral rules
+        </Button>
+      </div>
     </div>
   );
 }

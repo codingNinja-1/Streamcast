@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Calendar, ExternalLink } from "lucide-react";
+import { Plus, Calendar, ExternalLink, Radio } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
@@ -53,6 +53,12 @@ function Dashboard() {
     refetchInterval: 15000,
   });
 
+  // Currently-running sessions: automated webinars with a live occurrence, or
+  // one-off webinars whose own status is live.
+  const liveWebinars = (webinars ?? []).filter((w) =>
+    (w as any).is_automated ? nextOccByWebinar?.[w.id]?.status === "live" : w.status === "live",
+  );
+
   return (
     <div className="mx-auto max-w-6xl p-6 md:p-10">
       <div className="mb-8 flex items-end justify-between gap-4">
@@ -68,6 +74,34 @@ function Dashboard() {
           </Button>
         </Link>
       </div>
+
+      {liveWebinars.length > 0 && (
+        <div className="mb-8">
+          <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" /> Live now
+          </h2>
+          <div className="grid gap-3">
+            {liveWebinars.map((w) => (
+              <div
+                key={w.id}
+                className="flex items-center justify-between gap-4 rounded-xl border border-red-500/30 bg-red-500/5 p-4"
+              >
+                <div className="min-w-0">
+                  <div className="truncate font-medium">{w.title}</div>
+                  <div className="text-xs text-muted-foreground">Session in progress · {w.duration_min} min</div>
+                </div>
+                <Link
+                  to="/dashboard/webinars/$id/live"
+                  params={{ id: w.id }}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
+                >
+                  <Radio className="h-4 w-4" /> Enter
+                </Link>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="grid place-items-center py-20 text-muted-foreground">Loading…</div>

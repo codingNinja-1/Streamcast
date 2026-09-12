@@ -213,7 +213,7 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
         // load it automatically the moment it's done, so the host doesn't have
         // to keep clicking.
         setTranscriptPreparing(true);
-        toast.info("Preparing transcript from your video — we'll load it automatically when it's ready (usually a few minutes).");
+        toast.info("Preparing transcript from your video — it loads automatically when ready. Long videos can take 10–20 min; you can paste a script below to generate now instead.");
         const started = Date.now();
         const poll = async () => {
           if (Date.now() - started > 12 * 60 * 1000) {
@@ -429,7 +429,7 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
             </Button>
             <span className="text-xs text-muted-foreground">
               {transcriptPreparing
-                ? "Mux is transcribing your video — this loads automatically when ready. You can keep this tab open."
+                ? "Transcribing your video — loads automatically when ready. Long videos can take 10–20 min. Don't want to wait? Paste or upload your script below and generate now."
                 : "Auto-generated from your uploaded video — no script needed"}
             </span>
           </div>

@@ -19,27 +19,33 @@ export async function runRecordingCleanup() {
   if (error) return { error: error.message };
 
   const bucket = process.env.SUPABASE_S3_BUCKET || "Recordings";
-  let deleted = 0;
   const failures: { id: string; error: string }[] = [];
 
-  for (const rec of (expired ?? []) as ExpiredRecording[]) {
-    try {
-      if (rec.mux_asset_id) {
-        try {
-          await getMux().video.assets.delete(rec.mux_asset_id);
-        } catch (e: any) {
-          if (e?.status !== 404) throw e;
+  // Cap per run and process in parallel so a large backlog can't overrun the
+  // cron's request timeout — the rest is picked up on the next tick.
+  const batch = ((expired ?? []) as ExpiredRecording[]).slice(0, 15);
+  const outcomes = await Promise.all(
+    batch.map(async (rec) => {
+      try {
+        if (rec.mux_asset_id) {
+          try {
+            await getMux().video.assets.delete(rec.mux_asset_id);
+          } catch (e: any) {
+            if (e?.status !== 404) throw e;
+          }
         }
+        if (rec.file_path) {
+          await supabase.storage.from(bucket).remove([rec.file_path]);
+        }
+        const { error: delErr } = await (supabase as any).from("recordings").delete().eq("id", rec.id);
+        if (delErr) throw new Error(delErr.message);
+        return true;
+      } catch (e) {
+        failures.push({ id: rec.id, error: (e as Error).message });
+        return false;
       }
-      if (rec.file_path) {
-        await supabase.storage.from(bucket).remove([rec.file_path]);
-      }
-      const { error: delErr } = await (supabase as any).from("recordings").delete().eq("id", rec.id);
-      if (delErr) throw new Error(delErr.message);
-      deleted++;
-    } catch (e) {
-      failures.push({ id: rec.id, error: (e as Error).message });
-    }
-  }
+    }),
+  );
+  const deleted = outcomes.filter(Boolean).length;
   return { ok: true, deleted, failures };
 }

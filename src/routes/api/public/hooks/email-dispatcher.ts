@@ -137,13 +137,20 @@ export async function runEmailDispatcher(origin: string) {
   if (error) {
     return { error: error.message };
   }
+  const list = (jobs ?? []) as EmailJob[];
+  if (list.length === 0) return { ok: true, processed: 0, results: [] };
+
   const templates = await loadTemplates();
-  const results: { id: string; ok: boolean; error?: string }[] = [];
-  for (const j of (jobs ?? []) as EmailJob[]) {
-    const r = await sendOne(j, origin, templates);
-    await supabase.rpc("mark_email_job", { _id: j.id, _ok: r.ok, _error: r.error ?? undefined });
-    results.push({ id: j.id, ok: r.ok, error: r.error });
-  }
+  // Send the batch in parallel (the pooled SMTP transporter caps real
+  // concurrency at 5) so a full batch finishes in a few seconds instead of
+  // ~25× sequential sends — which was overrunning the cron's request timeout.
+  const results = await Promise.all(
+    list.map(async (j) => {
+      const r = await sendOne(j, origin, templates);
+      await supabase.rpc("mark_email_job", { _id: j.id, _ok: r.ok, _error: r.error ?? undefined });
+      return { id: j.id, ok: r.ok, error: r.error };
+    }),
+  );
   return { ok: true, processed: results.length, results };
 }
 

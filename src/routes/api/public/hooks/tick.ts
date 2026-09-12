@@ -19,9 +19,15 @@ async function handleTick(request: Request) {
   // than whatever host the cron pinger happened to hit, so links are always
   // https://everconvo.com regardless of which URL triggered the tick.
   const origin = process.env.PUBLIC_ORIGIN ?? `${url.protocol}//${url.host}`;
-  const scheduler = await runScheduler();
-  const email = await runEmailDispatcher(origin);
-  const cleanup = await runRecordingCleanup();
+  // Run the three tasks concurrently (they touch different tables) so the tick's
+  // total time is ~the slowest task, not the sum — the sequential version was
+  // overrunning the external cron's request timeout. Each is isolated so a slow
+  // one can't discard the others' results.
+  const [scheduler, email, cleanup] = await Promise.all([
+    runScheduler().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
+    runEmailDispatcher(origin).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
+    runRecordingCleanup().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
+  ]);
   return Response.json({ ok: true, scheduler, email, cleanup });
 }
 

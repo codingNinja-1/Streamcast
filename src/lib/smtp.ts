@@ -11,6 +11,11 @@ function getSmtpTransporter(opts: { host: string; port: number; user: string; pa
     port: opts.port,
     secure: opts.port === 465,
     auth: { user: opts.user, pass: opts.password },
+    // Pool connections so the dispatcher can send a batch in parallel without
+    // opening one SMTP connection per message (Hostinger limits concurrency).
+    pool: true,
+    maxConnections: 5,
+    maxMessages: 100,
     connectionTimeout: 10_000,
     greetingTimeout: 10_000,
     socketTimeout: 10_000,

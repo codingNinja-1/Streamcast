@@ -7,7 +7,6 @@ import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { StatusBadge, formatScheduled } from "@/components/webinar-status";
 import { ShareButton } from "@/components/share-button";
 import { parseYouTubeId } from "@/lib/youtube";
@@ -153,21 +152,31 @@ function RecordingsSection({ webinarId }: { webinarId: string }) {
 }
 
 const CHAT_COUNTRIES = [
-  "International mix",
   "Nigeria", "Ghana", "Kenya", "South Africa", "Egypt",
   "United States", "United Kingdom", "Canada", "Australia",
   "India", "Pakistan", "Philippines", "Indonesia",
   "United Arab Emirates", "Brazil", "Mexico", "Germany", "France",
 ];
 
+// Parse the stored value (comma-joined, or legacy single / "International mix")
+// into the set of selected countries. Empty = international mix.
+function parseCountries(stored: string | null): string[] {
+  if (!stored) return [];
+  return stored.split(",").map((s) => s.trim()).filter((s) => s && s !== "International mix" && CHAT_COUNTRIES.includes(s));
+}
+
 function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCountry }: { webinarId: string; title: string; durationMin: number; muxAssetId: string | null; initialCountry: string | null }) {
   const { isPro, isLoading: planLoading } = useUserPlan();
-  const [country, setCountry] = useState(initialCountry || "International mix");
+  const [countries, setCountries] = useState<string[]>(parseCountries(initialCountry));
+  // Value passed to the generator: the selected countries, or "International mix".
+  const country = countries.length ? countries.join(", ") : "International mix";
 
-  async function handleCountryChange(value: string) {
-    setCountry(value);
+  async function toggleCountry(c: string) {
+    const next = countries.includes(c) ? countries.filter((x) => x !== c) : [...countries, c];
+    setCountries(next);
     // Persist per-webinar so the audience locale is remembered across generations.
-    await supabase.from("webinars").update({ chat_country: value } as any).eq("id", webinarId);
+    const stored = next.length ? next.join(", ") : "International mix";
+    await supabase.from("webinars").update({ chat_country: stored } as any).eq("id", webinarId);
   }
   const generate = useServerFn(generateAiChat);
   const extract = useServerFn(extractScriptText);
@@ -495,18 +504,31 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
         )}
 
         <div className="space-y-1.5">
-          <Label className="text-sm">Audience country</Label>
-          <Select value={country} onValueChange={handleCountryChange}>
-            <SelectTrigger className="w-full sm:w-64">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {CHAT_COUNTRIES.map((c) => (
-                <SelectItem key={c} value={c}>{c}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground">Chat participants get realistic first names from this country.</p>
+          <Label className="text-sm">Audience countries</Label>
+          <div className="flex flex-wrap gap-1.5">
+            {CHAT_COUNTRIES.map((c) => {
+              const active = countries.includes(c);
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => toggleCountry(c)}
+                  className={`rounded-full border px-3 py-1 text-xs transition-colors ${
+                    active
+                      ? "border-primary bg-primary/15 font-medium text-primary"
+                      : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                  }`}
+                >
+                  {c}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {countries.length === 0
+              ? "None selected — chat names will be an international mix. Pick one or more countries to focus the audience."
+              : `Chat participants get realistic first names from: ${countries.join(", ")}.`}
+          </p>
         </div>
 
         <p className="text-xs text-muted-foreground">

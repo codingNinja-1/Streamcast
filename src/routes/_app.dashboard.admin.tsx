@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp, Settings, Gift } from "lucide-react";
+import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp, Settings, Gift, Megaphone } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -9,6 +9,7 @@ import { useAppConfig } from "@/hooks/use-app-config";
 import { StatusBadge } from "@/components/webinar-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { getBillingOverview } from "@/lib/admin-billing.functions";
 import { getAdminUsers, getReferralAudit } from "@/lib/admin-users.functions";
@@ -46,6 +47,7 @@ function AdminPage() {
   const [endingId, setEndingId] = useState<string | null>(null);
   const [emailFilter, setEmailFilter] = useState<"pending" | "sent" | "failed" | null>(null);
   const [userFilter, setUserFilter] = useState<"all" | "pro" | "free">("all");
+  const [showIssues, setShowIssues] = useState(false);
   const fetchBilling = useServerFn(getBillingOverview);
   const fetchUsers = useServerFn(getAdminUsers);
   const fetchReferralAudit = useServerFn(getReferralAudit);
@@ -320,8 +322,41 @@ function AdminPage() {
           value={(subscriptions ?? []).filter((s) => s.status === "attention").length}
           highlight={(subscriptions ?? []).some((s) => s.status === "attention")}
           danger
+          selected={showIssues}
+          onClick={() => setShowIssues((v) => !v)}
         />
       </div>
+
+      {showIssues && (() => {
+        const issues = (users ?? []).filter((u) => u.subscriptionStatus === "attention");
+        return (
+          <div className="mb-6 overflow-hidden rounded-xl border border-destructive/30 bg-destructive/5">
+            <div className="border-b border-destructive/20 px-4 py-2.5 text-sm font-semibold text-destructive">
+              Payment issues ({issues.length})
+            </div>
+            {issues.length === 0 ? (
+              <p className="p-4 text-sm text-muted-foreground">No payment issues right now. 🎉</p>
+            ) : (
+              <div className="divide-y divide-border/50">
+                {issues.map((u) => (
+                  <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+                    <div className="min-w-0">
+                      <a href={`mailto:${u.email}`} className="font-medium text-primary hover:underline">{u.email || u.id}</a>
+                      <div className="text-xs text-destructive">Last subscription payment failed — the host needs to update their card.</div>
+                    </div>
+                    <div className="shrink-0 text-xs text-muted-foreground">
+                      {u.periodEnd ? `Access until ${new Date(u.periodEnd).toLocaleDateString()}` : "No active period"}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="border-t border-border/50 px-4 py-2 text-[11px] text-muted-foreground">
+              Paystack retries failed charges automatically; the host can also fix it from their Billing page. Click an email to reach out.
+            </p>
+          </div>
+        );
+      })()}
       {billingError && (
         <div className="mb-6 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
           Could not load Paystack data: {(billingError as Error).message}
@@ -598,6 +633,8 @@ function AdminSettings() {
   const [refEnabled, setRefEnabled] = useState<boolean>(cfg.referral_enabled);
   const [threshold, setThreshold] = useState<number>(cfg.referral_threshold);
   const [period, setPeriod] = useState<"week" | "month">(cfg.referral_reward_period);
+  const [bannerMsg, setBannerMsg] = useState<string>(cfg.banner_message);
+  const [bannerVariant, setBannerVariant] = useState<"info" | "warning" | "success">(cfg.banner_variant);
 
   // Sync local fields once the real config loads.
   useEffect(() => {
@@ -605,7 +642,9 @@ function AdminSettings() {
     setRefEnabled(cfg.referral_enabled);
     setThreshold(cfg.referral_threshold);
     setPeriod(cfg.referral_reward_period);
-  }, [cfg.pro_price_naira, cfg.referral_enabled, cfg.referral_threshold, cfg.referral_reward_period]);
+    setBannerMsg(cfg.banner_message);
+    setBannerVariant(cfg.banner_variant);
+  }, [cfg.pro_price_naira, cfg.referral_enabled, cfg.referral_threshold, cfg.referral_reward_period, cfg.banner_message, cfg.banner_variant]);
 
   const save = useMutation({
     mutationFn: async (patch: Record<string, unknown>) => {
@@ -675,6 +714,49 @@ function AdminSettings() {
         >
           Save referral rules
         </Button>
+      </div>
+
+      {/* Broadcast banner */}
+      <div className="rounded-xl border border-border bg-card p-5 shadow-card md:col-span-2">
+        <div className="mb-1 flex items-center justify-between">
+          <h2 className="flex items-center gap-2 text-lg font-semibold"><Megaphone className="h-4 w-4" /> Broadcast banner</h2>
+          <div className="flex items-center gap-2">
+            <span className={`text-xs font-medium ${cfg.banner_enabled ? "text-emerald-500" : "text-muted-foreground"}`}>{cfg.banner_enabled ? "Showing" : "Hidden"}</span>
+            <Switch checked={cfg.banner_enabled} onCheckedChange={(v) => save.mutate({ _banner_enabled: v })} />
+          </div>
+        </div>
+        <p className="mb-3 text-xs text-muted-foreground">Shows a message to every logged-in user until they dismiss it. Editing the text re-shows it to everyone.</p>
+        <Textarea
+          rows={2}
+          maxLength={300}
+          value={bannerMsg}
+          onChange={(e) => setBannerMsg(e.target.value)}
+          placeholder="e.g. New: multi-country AI chat is live! Scheduled maintenance Sunday 2-4pm."
+        />
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <select
+            value={bannerVariant}
+            onChange={(e) => setBannerVariant(e.target.value as "info" | "warning" | "success")}
+            className="rounded-md border border-input bg-background px-3 py-2 text-sm"
+          >
+            <option value="info">Info (blue)</option>
+            <option value="success">Success (green)</option>
+            <option value="warning">Warning (amber)</option>
+          </select>
+          <Button
+            size="sm"
+            onClick={() => save.mutate({ _banner_message: bannerMsg.trim(), _banner_variant: bannerVariant })}
+            disabled={save.isPending || (bannerMsg.trim() === cfg.banner_message && bannerVariant === cfg.banner_variant)}
+          >
+            Save message
+          </Button>
+          {cfg.banner_message && (
+            <Button size="sm" variant="ghost" className="text-muted-foreground"
+              onClick={() => { setBannerMsg(""); save.mutate({ _banner_message: "", _banner_enabled: false }); }}>
+              Clear
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   );

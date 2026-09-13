@@ -1,8 +1,9 @@
 import { Link, Outlet, useNavigate, useLocation } from "@tanstack/react-router";
-import { Video, LayoutDashboard, Plus, LogOut, Mail, ShieldCheck, CreditCard } from "lucide-react";
+import { Video, LayoutDashboard, Plus, LogOut, Mail, ShieldCheck, CreditCard, X, Info, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useIsAdmin } from "@/hooks/use-is-admin";
-import { useEffect } from "react";
+import { useAppConfig } from "@/hooks/use-app-config";
+import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 
@@ -88,6 +89,7 @@ export function AppShell() {
 
       {/* Page content — padded for mobile header + bottom nav */}
       <main className="flex-1 overflow-x-hidden pt-14 pb-20 md:pt-0 md:pb-0">
+        <BroadcastBanner />
         <Outlet />
       </main>
 
@@ -99,6 +101,40 @@ export function AppShell() {
         <MobileNavItem to="/dashboard/billing" icon={<CreditCard className="h-5 w-5" />} label="Billing" />
         {isAdmin && <MobileNavItem to="/dashboard/admin" icon={<ShieldCheck className="h-5 w-5" />} label="Admin" />}
       </nav>
+    </div>
+  );
+}
+
+// Admin-controlled announcement shown to every logged-in user. Dismissible
+// per-viewer, and a new message re-shows even if a previous one was dismissed.
+function BroadcastBanner() {
+  const cfg = useAppConfig();
+  const msg = cfg.banner_message?.trim();
+  const [dismissed, setDismissed] = useState<string | null>(() => {
+    try { return localStorage.getItem("convo_banner_dismissed"); } catch { return null; }
+  });
+
+  if (!cfg.banner_enabled || !msg || dismissed === msg) return null;
+
+  const styles: Record<string, { bg: string; border: string; text: string; Icon: typeof Info }> = {
+    info: { bg: "bg-primary/10", border: "border-primary/30", text: "text-foreground", Icon: Info },
+    warning: { bg: "bg-amber-500/10", border: "border-amber-500/30", text: "text-amber-600 dark:text-amber-400", Icon: AlertTriangle },
+    success: { bg: "bg-emerald-500/10", border: "border-emerald-500/30", text: "text-emerald-600 dark:text-emerald-400", Icon: CheckCircle2 },
+  };
+  const v = styles[cfg.banner_variant] ?? styles.info;
+  const Icon = v.Icon;
+
+  return (
+    <div className={`flex items-start gap-2.5 border-b ${v.border} ${v.bg} px-4 py-2.5 md:px-6`}>
+      <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${v.text}`} />
+      <p className="flex-1 whitespace-pre-line text-sm text-foreground">{msg}</p>
+      <button
+        aria-label="Dismiss"
+        onClick={() => { try { localStorage.setItem("convo_banner_dismissed", msg); } catch { /* ignore */ } setDismissed(msg); }}
+        className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground"
+      >
+        <X className="h-4 w-4" />
+      </button>
     </div>
   );
 }

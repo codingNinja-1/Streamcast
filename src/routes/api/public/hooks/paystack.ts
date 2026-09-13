@@ -18,8 +18,24 @@ type PaystackEvent = {
     next_payment_date?: string;
     customer?: { email?: string; customer_code?: string };
     subscription?: { subscription_code?: string };
+    // Present on failed charges / invoice.payment_failed — the human-readable
+    // decline reason (e.g. "Insufficient funds", "Card declined").
+    gateway_response?: string;
+    message?: string;
+    transaction?: { gateway_response?: string; message?: string };
   };
 };
+
+// Best-effort human decline reason from a failed-payment event.
+function declineReason(evt: PaystackEvent): string | null {
+  return (
+    evt.data.transaction?.gateway_response ??
+    evt.data.gateway_response ??
+    evt.data.transaction?.message ??
+    evt.data.message ??
+    null
+  );
+}
 
 async function resolveUserId(evt: PaystackEvent): Promise<string | null> {
   const metaUserId = evt.data.metadata?.user_id;
@@ -114,6 +130,7 @@ async function routeEvent(evt: PaystackEvent) {
         status: "active",
         paystack_customer_code: evt.data.customer?.customer_code ?? null,
         last_transaction_reference: evt.data.reference ?? null,
+        last_failure_reason: null, // a successful charge clears any prior failure
       });
       const subIsNew = await recordTransaction(evt, userId);
       if (subIsNew) {
@@ -141,7 +158,11 @@ async function routeEvent(evt: PaystackEvent) {
       return;
     }
     case "invoice.payment_failed": {
-      await upsertForUser(userId, { status: "attention" });
+      await upsertForUser(userId, {
+        status: "attention",
+        last_failure_reason: declineReason(evt),
+        last_failure_at: new Date().toISOString(),
+      });
       return;
     }
     case "subscription.disable":

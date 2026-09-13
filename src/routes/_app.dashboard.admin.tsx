@@ -342,7 +342,11 @@ function AdminPage() {
                   <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
                     <div className="min-w-0">
                       <a href={`mailto:${u.email}`} className="font-medium text-primary hover:underline">{u.email || u.id}</a>
-                      <div className="text-xs text-destructive">Last subscription payment failed — the host needs to update their card.</div>
+                      <div className="text-xs text-destructive">
+                        {u.subscriptionFailureReason
+                          ? `Paystack: "${u.subscriptionFailureReason}" — the host needs to update their card.`
+                          : "Last subscription payment failed — the host needs to update their card."}
+                      </div>
                     </div>
                     <div className="shrink-0 text-xs text-muted-foreground">
                       {u.periodEnd ? `Access until ${new Date(u.periodEnd).toLocaleDateString()}` : "No active period"}

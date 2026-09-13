@@ -24,6 +24,7 @@ export type AdminUser = {
   displayName: string | null;
   plan: "pro" | "free";
   subscriptionStatus: string | null;
+  subscriptionFailureReason: string | null;
   periodEnd: string | null;
   isAdmin: boolean;
   webinarCount: number;
@@ -57,9 +58,9 @@ export const getAdminUsers = createServerFn({ method: "POST" })
     // 2. Subscriptions → plan.
     const { data: subs } = await supabaseAdmin
       .from("subscriptions" as any)
-      .select("user_id,status,current_period_end");
-    const subMap = new Map<string, { status: string; periodEnd: string | null }>();
-    for (const s of (subs ?? []) as any[]) subMap.set(s.user_id, { status: s.status, periodEnd: s.current_period_end });
+      .select("user_id,status,current_period_end,last_failure_reason");
+    const subMap = new Map<string, { status: string; periodEnd: string | null; failureReason: string | null }>();
+    for (const s of (subs ?? []) as any[]) subMap.set(s.user_id, { status: s.status, periodEnd: s.current_period_end, failureReason: s.last_failure_reason ?? null });
 
     // 3. Admin roles.
     const { data: roles } = await supabaseAdmin
@@ -84,6 +85,7 @@ export const getAdminUsers = createServerFn({ method: "POST" })
           displayName: u.displayName,
           plan: (isPro ? "pro" : "free") as "pro" | "free",
           subscriptionStatus: sub?.status ?? null,
+          subscriptionFailureReason: sub?.failureReason ?? null,
           periodEnd: sub?.periodEnd ?? null,
           isAdmin: adminIds.has(u.id),
           webinarCount: winCount.get(u.id) ?? 0,

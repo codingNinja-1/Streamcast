@@ -165,7 +165,7 @@ function parseCountries(stored: string | null): string[] {
   return stored.split(",").map((s) => s.trim()).filter((s) => s && s !== "International mix" && CHAT_COUNTRIES.includes(s));
 }
 
-function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCountry }: { webinarId: string; title: string; durationMin: number; muxAssetId: string | null; initialCountry: string | null }) {
+function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCountry, initialTranscript }: { webinarId: string; title: string; durationMin: number; muxAssetId: string | null; initialCountry: string | null; initialTranscript: TranscriptCue[] | null }) {
   const { isPro, isLoading: planLoading } = useUserPlan();
   const [countries, setCountries] = useState<string[]>(parseCountries(initialCountry));
   // Value passed to the generator: the selected countries, or "International mix".
@@ -189,7 +189,11 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
   const [progress, setProgress] = useState(0);
   const [preview, setPreview] = useState<GeneratedMessage[]>([]);
   const [saving, setSaving] = useState(false);
-  const [transcriptCues, setTranscriptCues] = useState<TranscriptCue[] | null>(null);
+  // Seed from the cached transcript (harvested in the background from upload) so
+  // it displays instantly, no fetch/wait, when one is already available.
+  const [transcriptCues, setTranscriptCues] = useState<TranscriptCue[] | null>(
+    initialTranscript && initialTranscript.length ? initialTranscript : null,
+  );
   const [checkingTranscript, setCheckingTranscript] = useState(false);
   const [transcriptPreparing, setTranscriptPreparing] = useState(false);
   const transcriptPollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -202,7 +206,7 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
     const { data: sess } = await supabase.auth.getSession();
     const accessToken = sess.session?.access_token;
     if (!accessToken) throw new Error("Not signed in");
-    const result = await fetchTranscript({ data: { assetId: muxAssetId, accessToken } });
+    const result = await fetchTranscript({ data: { assetId: muxAssetId, accessToken, webinarId } });
     if (result.errored) return "errored";
     if (!result.ready) return "processing";
     setTranscriptCues(result.cues!);
@@ -594,10 +598,24 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
 
 function EmbedSection({ slug }: { slug: string }) {
   const [copied, setCopied] = useState(false);
-  const embedUrl = typeof window !== "undefined"
-    ? `${window.location.origin}/w/${slug}/embed`
-    : `/w/${slug}/embed`;
-  const snippet = `<iframe\n  src="${embedUrl}"\n  width="100%"\n  height="380"\n  style="border:none;border-radius:12px;max-width:440px;display:block;"\n  allowtransparency="true"\n></iframe>`;
+  // Customization — baked into the iframe URL as query params (no server state).
+  const [accent, setAccent] = useState("#3b82f6");
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [btnLabel, setBtnLabel] = useState("Register for free");
+  const [headline, setHeadline] = useState("");
+  const [collectPhone, setCollectPhone] = useState(false);
+
+  const base = typeof window !== "undefined" ? `${window.location.origin}/w/${slug}/embed` : `/w/${slug}/embed`;
+  const params = new URLSearchParams();
+  if (accent.toLowerCase() !== "#3b82f6") params.set("accent", accent.replace(/^#/, ""));
+  if (theme !== "light") params.set("theme", theme);
+  if (btnLabel.trim() && btnLabel.trim() !== "Register for free") params.set("btn", btnLabel.trim());
+  if (headline.trim()) params.set("headline", headline.trim());
+  if (collectPhone) params.set("phone", "1");
+  const qs = params.toString();
+  const embedUrl = base + (qs ? `?${qs}` : "");
+  const height = collectPhone ? 460 : 400;
+  const snippet = `<iframe\n  src="${embedUrl}"\n  width="100%"\n  height="${height}"\n  style="border:none;border-radius:12px;max-width:440px;display:block;"\n  allowtransparency="true"\n></iframe>`;
 
   async function copy() {
     await navigator.clipboard.writeText(snippet);
@@ -612,9 +630,51 @@ function EmbedSection({ slug }: { slug: string }) {
         <h2 className="text-lg font-semibold">Embed form</h2>
       </div>
       <p className="text-sm text-muted-foreground">
-        Paste this snippet anywhere on your sales page — Webflow, Framer, WordPress, or raw HTML. Visitors
-        register directly without leaving your site.
+        Paste this snippet anywhere on your sales page — Webflow, Framer, WordPress, or raw HTML. Customize it to match your brand.
       </p>
+
+      {/* Customization controls */}
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <div className="space-y-3">
+          <div className="flex items-center gap-3">
+            <div>
+              <Label className="text-xs">Accent color</Label>
+              <input type="color" value={accent} onChange={(e) => setAccent(e.target.value)}
+                className="mt-1.5 block h-9 w-14 cursor-pointer rounded border border-input bg-background" />
+            </div>
+            <div className="flex-1">
+              <Label className="text-xs">Theme</Label>
+              <select value={theme} onChange={(e) => setTheme(e.target.value as "light" | "dark")}
+                className="mt-1.5 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <Label className="text-xs">Button label</Label>
+            <Input className="mt-1.5" value={btnLabel} maxLength={40} onChange={(e) => setBtnLabel(e.target.value)} placeholder="Register for free" />
+          </div>
+          <div>
+            <Label className="text-xs">Headline (optional)</Label>
+            <Input className="mt-1.5" value={headline} maxLength={120} onChange={(e) => setHeadline(e.target.value)} placeholder="Save your seat" />
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={collectPhone} onChange={(e) => setCollectPhone(e.target.checked)} className="h-4 w-4" />
+            Collect phone / WhatsApp
+          </label>
+        </div>
+
+        {/* Live preview */}
+        <div>
+          <Label className="text-xs">Live preview</Label>
+          <div className="mt-1.5 grid place-items-center rounded-lg border border-border bg-muted/40 p-2" style={{ minHeight: 300 }}>
+            <iframe key={embedUrl} src={embedUrl} title="Embed preview" width="100%" height={height}
+              style={{ border: "none", borderRadius: 12, maxWidth: 440, display: "block" }} />
+          </div>
+        </div>
+      </div>
+
       <div className="mt-4 overflow-hidden rounded-lg border border-border bg-muted">
         <div className="flex items-center justify-between border-b border-border px-3 py-2">
           <span className="text-xs text-muted-foreground">iframe embed code</span>
@@ -628,10 +688,10 @@ function EmbedSection({ slug }: { slug: string }) {
       <div className="mt-3 flex items-center gap-2">
         <a href={embedUrl} target="_blank" rel="noreferrer">
           <Button variant="outline" size="sm">
-            <ExternalLink className="mr-1.5 h-3.5 w-3.5" /> Preview
+            <ExternalLink className="mr-1.5 h-3.5 w-3.5" /> Open preview
           </Button>
         </a>
-        <span className="text-xs text-muted-foreground">Opens a standalone preview of the form</span>
+        <span className="text-xs text-muted-foreground">Copy the snippet once it looks right.</span>
       </div>
     </div>
   );
@@ -1112,7 +1172,7 @@ function WebinarDetail() {
           <EmbedSection slug={webinar.slug} />
 
           {/* AI Chat */}
-          <AiChatSection webinarId={webinar.id} title={webinar.title} durationMin={webinar.duration_min} muxAssetId={(webinar as any).mux_asset_id ?? null} initialCountry={(webinar as any).chat_country ?? null} />
+          <AiChatSection webinarId={webinar.id} title={webinar.title} durationMin={webinar.duration_min} muxAssetId={(webinar as any).mux_asset_id ?? null} initialCountry={(webinar as any).chat_country ?? null} initialTranscript={(webinar as any).transcript_cues ?? null} />
 
           {/* Recordings */}
           <RecordingsSection webinarId={webinar.id} />

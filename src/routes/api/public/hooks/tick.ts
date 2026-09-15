@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { runScheduler } from "./scheduler";
 import { runEmailDispatcher } from "./email-dispatcher";
 import { runRecordingCleanup } from "@/lib/recording-cleanup.functions";
+import { runTranscriptHarvest } from "@/lib/mux.functions";
 
 // Single combined endpoint for Node hosts without a native cron trigger
 // (e.g. Render) — point one external pinger (cron-job.org, etc.) at this
@@ -23,12 +24,13 @@ async function handleTick(request: Request) {
   // total time is ~the slowest task, not the sum — the sequential version was
   // overrunning the external cron's request timeout. Each is isolated so a slow
   // one can't discard the others' results.
-  const [scheduler, email, cleanup] = await Promise.all([
+  const [scheduler, email, cleanup, transcripts] = await Promise.all([
     runScheduler().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     runEmailDispatcher(origin).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     runRecordingCleanup().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
+    runTranscriptHarvest().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
   ]);
-  return Response.json({ ok: true, scheduler, email, cleanup });
+  return Response.json({ ok: true, scheduler, email, cleanup, transcripts });
 }
 
 export const Route = createFileRoute("/api/public/hooks/tick")({

@@ -131,22 +131,74 @@ function parseVtt(vtt: string): TranscriptCue[] {
   return cues;
 }
 
+// Fetch the generated transcript for an asset from Mux (VTT → cues) or report
+// its state. Shared by on-demand retrieval and the background harvester.
+async function fetchAssetTranscript(
+  assetId: string,
+): Promise<{ state: "ready"; cues: TranscriptCue[] } | { state: "preparing" } | { state: "errored" }> {
+  const mux = getMux();
+  const asset = await mux.video.assets.retrieve(assetId);
+  const playbackId = asset.playback_ids?.find((p) => p.policy === "public")?.id;
+  const track = asset.tracks?.find((t) => t.type === "text" && t.text_source === "generated_vod");
+  if (!track) return { state: "preparing" };
+  if (track.status === "errored") return { state: "errored" };
+  if (track.status !== "ready" || !playbackId || !track.id) return { state: "preparing" };
+  const res = await fetch(`https://stream.mux.com/${playbackId}/text/${track.id}.vtt`);
+  if (!res.ok) return { state: "errored" };
+  return { state: "ready", cues: parseVtt(await res.text()) };
+}
+
+// Background harvester: for a few webinars whose transcript isn't cached yet,
+// pull it from Mux the moment it's ready and store it on the row. Called from
+// the /tick cron so transcripts (which Mux starts generating at upload) are
+// cached and instant by the time a host opens AI chat. Bounded per run.
+export async function runTranscriptHarvest() {
+  const { data: rows } = await supabaseAdmin
+    .from("webinars")
+    .select("id,mux_asset_id,transcript_status")
+    .not("mux_asset_id", "is", null)
+    .or("transcript_status.is.null,transcript_status.eq.preparing")
+    .limit(3);
+  const list = (rows ?? []) as { id: string; mux_asset_id: string; transcript_status: string | null }[];
+  let cached = 0;
+  await Promise.all(
+    list.map(async (w) => {
+      try {
+        const r = await fetchAssetTranscript(w.mux_asset_id);
+        if (r.state === "ready") {
+          await supabaseAdmin.from("webinars").update({ transcript_cues: r.cues, transcript_status: "ready" } as any).eq("id", w.id);
+          cached++;
+        } else if (r.state === "errored") {
+          await supabaseAdmin.from("webinars").update({ transcript_status: "errored" } as any).eq("id", w.id);
+        } else if (w.transcript_status !== "preparing") {
+          await supabaseAdmin.from("webinars").update({ transcript_status: "preparing" } as any).eq("id", w.id);
+        }
+      } catch { /* retry next tick */ }
+    }),
+  );
+  return { ok: true, checked: list.length, cached };
+}
+
 export const getMuxTranscript = createServerFn({ method: "POST" })
-  .inputValidator(z.object({ assetId: z.string(), accessToken: z.string().min(1) }).parse)
+  .inputValidator(z.object({ assetId: z.string(), accessToken: z.string().min(1), webinarId: z.string().uuid().optional() }).parse)
   .handler(async ({ data }) => {
     await requireUser(data.accessToken);
-    const mux = getMux();
-    const asset = await mux.video.assets.retrieve(data.assetId);
-    const playbackId = asset.playback_ids?.find((p) => p.policy === "public")?.id;
-    const track = asset.tracks?.find((t) => t.type === "text" && t.text_source === "generated_vod");
 
-    if (!track) return { ready: false as const, errored: false };
-    if (track.status === "errored") return { ready: false as const, errored: true };
-    if (track.status !== "ready" || !playbackId || !track.id) return { ready: false as const, errored: false };
+    // Cache hit → instant (the harvester usually populates this before the host asks).
+    if (data.webinarId) {
+      const { data: w } = await supabaseAdmin.from("webinars").select("transcript_cues").eq("id", data.webinarId).maybeSingle();
+      const cached = (w as any)?.transcript_cues as TranscriptCue[] | null;
+      if (Array.isArray(cached) && cached.length) {
+        return { ready: true as const, errored: false, cues: cached, plainText: cached.map((c) => c.text).join(" ") };
+      }
+    }
 
-    const res = await fetch(`https://stream.mux.com/${playbackId}/text/${track.id}.vtt`);
-    if (!res.ok) return { ready: false as const, errored: true };
-    const vtt = await res.text();
-    const cues = parseVtt(vtt);
-    return { ready: true as const, errored: false, cues, plainText: cues.map((c) => c.text).join(" ") };
+    const r = await fetchAssetTranscript(data.assetId);
+    if (r.state === "errored") return { ready: false as const, errored: true };
+    if (r.state !== "ready") return { ready: false as const, errored: false };
+    // Cache on first successful fetch so it's instant next time.
+    if (data.webinarId) {
+      await supabaseAdmin.from("webinars").update({ transcript_cues: r.cues, transcript_status: "ready" } as any).eq("id", data.webinarId);
+    }
+    return { ready: true as const, errored: false, cues: r.cues, plainText: r.cues.map((c) => c.text).join(" ") };
   });

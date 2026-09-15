@@ -18,12 +18,15 @@ type Occurrence = { id: string; starts_at: string };
 
 // Customization comes from the iframe URL's query string, so hosts can style the
 // embed to match their sales page without any stored config.
+// Query params drive the styling. The router coerces bare values (e.g. `1` →
+// number), so coerce back to strings and .catch() any surprise to undefined so
+// a stray param can never 500 the embed.
 const search = z.object({
-  accent: z.string().optional(),        // hex, with or without leading #
-  theme: z.enum(["light", "dark"]).optional(),
-  btn: z.string().max(40).optional(),   // button label
-  headline: z.string().max(120).optional(),
-  phone: z.enum(["1"]).optional(),      // show a phone field
+  accent: z.coerce.string().optional().catch(undefined),   // hex, with or without leading #
+  theme: z.enum(["light", "dark"]).optional().catch(undefined),
+  btn: z.coerce.string().max(40).optional().catch(undefined),
+  headline: z.coerce.string().max(120).optional().catch(undefined),
+  phone: z.coerce.string().optional().catch(undefined),    // "1" shows a phone field
 });
 
 export const Route = createFileRoute("/w/$slug/embed")({

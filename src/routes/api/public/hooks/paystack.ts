@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import crypto from "node:crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { notifyAdmins, naira } from "@/lib/admin-notify";
+import { notifyAdmins, naira, createAdminNotification } from "@/lib/admin-notify";
 
 type PaystackEvent = {
   event: string;
@@ -120,6 +120,12 @@ async function routeEvent(evt: PaystackEvent) {
               `<p><b>${evt.data.customer?.email ?? "A host"}</b> bought <b>${Math.floor(qty)}</b> simulated viewers for <b>${naira(evt.data.amount)}</b>.</p>
                <p>Webinar: ${webinarId}<br/>Reference: ${evt.data.reference}</p>`,
             );
+            await createAdminNotification({
+              type: "payment", emailed: true,
+              title: `Viewer boost — ${naira(evt.data.amount)}`,
+              body: `${evt.data.customer?.email ?? "A host"} bought ${Math.floor(qty)} simulated viewers.`,
+              metadata: { webinar_id: webinarId, reference: evt.data.reference },
+            });
           }
         }
         return;
@@ -139,6 +145,12 @@ async function routeEvent(evt: PaystackEvent) {
           `<p><b>${evt.data.customer?.email ?? "A user"}</b> paid <b>${naira(evt.data.amount)}</b> for Convo Pro.</p>
            <p>Reference: ${evt.data.reference}</p>`,
         );
+        await createAdminNotification({
+          type: "payment", emailed: true,
+          title: `Pro payment — ${naira(evt.data.amount)}`,
+          body: `${evt.data.customer?.email ?? "A user"} subscribed to Convo Pro.`,
+          metadata: { reference: evt.data.reference },
+        });
       }
       // Referral only counts once the referred user becomes Pro.
       await supabaseAdmin.rpc("qualify_referral" as any, { _referred: userId });

@@ -1,5 +1,6 @@
 import { Link, Outlet, useNavigate, useLocation } from "@tanstack/react-router";
-import { Video, LayoutDashboard, Plus, LogOut, Mail, ShieldCheck, CreditCard, X, Info, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { Video, LayoutDashboard, Plus, LogOut, Mail, ShieldCheck, CreditCard, X, Info, AlertTriangle, CheckCircle2, Bell, UserPlus, CreditCard as CreditCardIcon } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { useAppConfig } from "@/hooks/use-app-config";
@@ -56,12 +57,15 @@ export function AppShell() {
     <div className="flex min-h-screen bg-background text-foreground">
       {/* Desktop sidebar */}
       <aside className="hidden w-60 flex-col border-r border-sidebar-border bg-sidebar p-4 md:flex">
-        <Link to="/" className="mb-8 flex items-center gap-2 px-2">
-          <div className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-primary shadow-glow">
-            <Video className="h-4 w-4 text-primary-foreground" />
-          </div>
-          <span className="text-lg font-semibold tracking-tight">Convo</span>
-        </Link>
+        <div className="mb-8 flex items-center justify-between px-2">
+          <Link to="/" className="flex items-center gap-2">
+            <div className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-primary shadow-glow">
+              <Video className="h-4 w-4 text-primary-foreground" />
+            </div>
+            <span className="text-lg font-semibold tracking-tight">Convo</span>
+          </Link>
+          <NotificationCenter />
+        </div>
         <nav className="flex flex-1 flex-col gap-1">
           <NavItem to="/dashboard" icon={<LayoutDashboard className="h-4 w-4" />} label="Webinars" />
           <NavItem to="/dashboard/new" icon={<Plus className="h-4 w-4" />} label="New webinar" />
@@ -82,9 +86,12 @@ export function AppShell() {
           </div>
           <span className="text-base font-semibold tracking-tight">Convo</span>
         </Link>
-        <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground" onClick={signOut}>
-          <LogOut className="h-4 w-4" />
-        </Button>
+        <div className="flex items-center gap-1">
+          <NotificationCenter />
+          <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground" onClick={signOut}>
+            <LogOut className="h-4 w-4" />
+          </Button>
+        </div>
       </div>
 
       {/* Page content — padded for mobile header + bottom nav */}
@@ -102,6 +109,104 @@ export function AppShell() {
         {isAdmin && <MobileNavItem to="/dashboard/admin" icon={<ShieldCheck className="h-5 w-5" />} label="Admin" />}
       </nav>
     </div>
+  );
+}
+
+type Notification = { id: string; type: string; title: string; body: string | null; created_at: string; read_at: string | null };
+
+function timeAgo(iso: string) {
+  const s = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+// Admin notification centre: a bell with an unread badge and a dropdown of
+// recent notifications (new signups, payments). Non-admins render nothing.
+function NotificationCenter() {
+  const { isAdmin } = useIsAdmin();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+
+  const { data } = useQuery({
+    queryKey: ["admin-notifications"],
+    enabled: isAdmin,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("notifications" as any)
+        .select("id,type,title,body,created_at,read_at")
+        .gt("expires_at", new Date().toISOString())
+        .order("created_at", { ascending: false })
+        .limit(50);
+      if (error) throw error;
+      return (data ?? []) as unknown as Notification[];
+    },
+    refetchInterval: 60_000,
+  });
+
+  if (!isAdmin) return null;
+  const items = data ?? [];
+  const unread = items.filter((i) => !i.read_at).length;
+
+  async function markAllRead() {
+    await supabase.rpc("mark_notifications_read" as any, { _ids: null });
+    qc.invalidateQueries({ queryKey: ["admin-notifications"] });
+  }
+
+  return (
+    <>
+      <button
+        onClick={() => setOpen((o) => !o)}
+        aria-label="Notifications"
+        className="relative grid h-9 w-9 place-items-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+      >
+        <Bell className="h-4 w-4" />
+        {unread > 0 && (
+          <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[10px] font-semibold text-white">
+            {unread > 9 ? "9+" : unread}
+          </span>
+        )}
+      </button>
+
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="fixed right-3 top-14 z-50 max-h-[70vh] w-80 overflow-hidden rounded-xl border border-border bg-card shadow-xl md:right-4 md:top-16">
+            <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+              <span className="text-sm font-semibold">Notifications</span>
+              {unread > 0 && (
+                <button onClick={markAllRead} className="text-xs text-primary hover:underline">Mark all read</button>
+              )}
+            </div>
+            <div className="max-h-[60vh] overflow-y-auto">
+              {items.length === 0 ? (
+                <p className="p-6 text-center text-sm text-muted-foreground">No notifications yet.</p>
+              ) : (
+                items.map((n) => {
+                  const Icon = n.type === "new_user" ? UserPlus : n.type === "payment" ? CreditCardIcon : Info;
+                  return (
+                    <div key={n.id} className={`flex gap-2.5 border-b border-border/50 px-4 py-3 ${n.read_at ? "" : "bg-primary/5"}`}>
+                      <div className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full ${n.type === "payment" ? "bg-emerald-500/15 text-emerald-500" : "bg-primary/15 text-primary"}`}>
+                        <Icon className="h-3.5 w-3.5" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-sm font-medium">{n.title}</span>
+                          {!n.read_at && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-500" />}
+                        </div>
+                        {n.body && <p className="mt-0.5 break-words text-xs text-muted-foreground">{n.body}</p>}
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">{timeAgo(n.created_at)}</p>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </>
+      )}
+    </>
   );
 }
 

@@ -1,5 +1,5 @@
 import { Link, Outlet, useNavigate, useLocation } from "@tanstack/react-router";
-import { Video, LayoutDashboard, Plus, LogOut, Mail, ShieldCheck, CreditCard, X, Info, AlertTriangle, CheckCircle2, Bell, UserPlus, CreditCard as CreditCardIcon } from "lucide-react";
+import { Video, LayoutDashboard, Plus, LogOut, Mail, ShieldCheck, CreditCard, X, Info, AlertTriangle, CheckCircle2, Bell, UserPlus, CreditCard as CreditCardIcon, Users, Megaphone } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -112,7 +112,7 @@ export function AppShell() {
   );
 }
 
-type Notification = { id: string; type: string; title: string; body: string | null; created_at: string; read_at: string | null };
+type Notification = { id: string; type: string; title: string; body: string | null; created_at: string; read: boolean };
 
 function timeAgo(iso: string) {
   const s = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
@@ -122,36 +122,32 @@ function timeAgo(iso: string) {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
-// Admin notification centre: a bell with an unread badge and a dropdown of
-// recent notifications (new signups, payments). Non-admins render nothing.
+// Notification centre: a bell with an unread badge and a dropdown of the
+// current user's notifications — new registrations on their webinars, their
+// payments, broadcasts, plus (for admins) signups and platform payments.
 function NotificationCenter() {
-  const { isAdmin } = useIsAdmin();
+  const { user } = useAuth();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
 
   const { data } = useQuery({
-    queryKey: ["admin-notifications"],
-    enabled: isAdmin,
+    queryKey: ["my-notifications", user?.id],
+    enabled: !!user?.id,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("notifications" as any)
-        .select("id,type,title,body,created_at,read_at")
-        .gt("expires_at", new Date().toISOString())
-        .order("created_at", { ascending: false })
-        .limit(50);
+      const { data, error } = await supabase.rpc("get_my_notifications" as any);
       if (error) throw error;
       return (data ?? []) as unknown as Notification[];
     },
     refetchInterval: 60_000,
   });
 
-  if (!isAdmin) return null;
+  if (!user) return null;
   const items = data ?? [];
-  const unread = items.filter((i) => !i.read_at).length;
+  const unread = items.filter((i) => !i.read).length;
 
   async function markAllRead() {
     await supabase.rpc("mark_notifications_read" as any, { _ids: null });
-    qc.invalidateQueries({ queryKey: ["admin-notifications"] });
+    qc.invalidateQueries({ queryKey: ["my-notifications"] });
   }
 
   return (
@@ -184,16 +180,23 @@ function NotificationCenter() {
                 <p className="p-6 text-center text-sm text-muted-foreground">No notifications yet.</p>
               ) : (
                 items.map((n) => {
-                  const Icon = n.type === "new_user" ? UserPlus : n.type === "payment" ? CreditCardIcon : Info;
+                  const Icon = n.type === "new_user" ? UserPlus
+                    : n.type === "payment" ? CreditCardIcon
+                    : n.type === "registration" ? Users
+                    : n.type === "broadcast" ? Megaphone
+                    : Info;
+                  const tint = n.type === "payment" ? "bg-emerald-500/15 text-emerald-500"
+                    : n.type === "broadcast" ? "bg-amber-500/15 text-amber-500"
+                    : "bg-primary/15 text-primary";
                   return (
-                    <div key={n.id} className={`flex gap-2.5 border-b border-border/50 px-4 py-3 ${n.read_at ? "" : "bg-primary/5"}`}>
-                      <div className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full ${n.type === "payment" ? "bg-emerald-500/15 text-emerald-500" : "bg-primary/15 text-primary"}`}>
+                    <div key={n.id} className={`flex gap-2.5 border-b border-border/50 px-4 py-3 ${n.read ? "" : "bg-primary/5"}`}>
+                      <div className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full ${tint}`}>
                         <Icon className="h-3.5 w-3.5" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate text-sm font-medium">{n.title}</span>
-                          {!n.read_at && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-500" />}
+                          {!n.read && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-500" />}
                         </div>
                         {n.body && <p className="mt-0.5 break-words text-xs text-muted-foreground">{n.body}</p>}
                         <p className="mt-0.5 text-[11px] text-muted-foreground">{timeAgo(n.created_at)}</p>

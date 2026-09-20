@@ -126,6 +126,12 @@ async function routeEvent(evt: PaystackEvent) {
               body: `${evt.data.customer?.email ?? "A host"} bought ${Math.floor(qty)} simulated viewers.`,
               metadata: { webinar_id: webinarId, reference: evt.data.reference },
             });
+            await createAdminNotification({
+              userId, type: "payment", emailed: true,
+              title: `Payment successful — ${naira(evt.data.amount)}`,
+              body: `Your purchase of ${Math.floor(qty)} simulated viewers was successful.`,
+              metadata: { webinar_id: webinarId, reference: evt.data.reference },
+            });
           }
         }
         return;
@@ -149,6 +155,12 @@ async function routeEvent(evt: PaystackEvent) {
           type: "payment", emailed: true,
           title: `Pro payment — ${naira(evt.data.amount)}`,
           body: `${evt.data.customer?.email ?? "A user"} subscribed to Convo Pro.`,
+          metadata: { reference: evt.data.reference },
+        });
+        await createAdminNotification({
+          userId, type: "payment", emailed: true,
+          title: "You're on Pro 🎉",
+          body: `Your Convo Pro payment of ${naira(evt.data.amount)} was successful.`,
           metadata: { reference: evt.data.reference },
         });
       }

@@ -37,9 +37,11 @@ export async function runAdminNotifications() {
 // so the cron's notification emailer doesn't send it again. Best-effort.
 export async function createAdminNotification(opts: {
   type: string; title: string; body?: string; metadata?: Record<string, unknown>; emailed?: boolean;
+  userId?: string | null; // recipient — omit/null for admin-wide, set for a personal notification
 }) {
   try {
     await supabaseAdmin.from("notifications" as any).insert({
+      user_id: opts.userId ?? null,
       type: opts.type,
       title: opts.title,
       body: opts.body ?? null,

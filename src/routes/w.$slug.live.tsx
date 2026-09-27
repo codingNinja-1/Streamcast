@@ -3,7 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useEffect, useCallback, useState, useRef } from "react";
-import { ArrowLeft, CreditCard, Eye } from "lucide-react";
+import { ArrowLeft, CreditCard, Eye, Paperclip, FileText, X as XIcon } from "lucide-react";
 import { LiveStage } from "@/components/live-stage";
 import { YouTubeStage } from "@/components/youtube-stage";
 import { MuxStage } from "@/components/mux-stage";
@@ -448,6 +448,7 @@ function AttendeeLive() {
               {(webinar as any).pay_button_label || "Pay Now"}
             </a>
           )}
+          {webinar && isSessionLive && <HandoutsWidget webinarId={webinar.id} positionSeconds={chatVideoTime} />}
         </main>
         {webinar && isSessionLive && <ChatPanel
           webinarId={webinar.id}
@@ -457,6 +458,59 @@ function AttendeeLive() {
           joinToken={t ?? null}
         />}
       </div>
+    </div>
+  );
+}
+
+// Attendee-facing downloads: a floating pill over the video that opens the
+// handouts the host attached. Renders nothing when there are none.
+function HandoutsWidget({ webinarId, positionSeconds }: { webinarId: string; positionSeconds: number | null }) {
+  const [open, setOpen] = useState(false);
+  const { data } = useQuery({
+    queryKey: ["attendee-handouts", webinarId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("webinar_handouts" as any)
+        .select("id,label,file_path,show_at_minutes")
+        .eq("webinar_id", webinarId)
+        .order("show_at_minutes", { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as unknown as { id: string; label: string; file_path: string; show_at_minutes: number }[];
+    },
+    refetchInterval: 60_000,
+  });
+  // Reveal a handout once the webinar reaches its scheduled minute. With no
+  // video timeline (real live), show everything.
+  const pos = positionSeconds == null ? Infinity : positionSeconds;
+  const items = (data ?? []).filter((h) => (h.show_at_minutes ?? 0) * 60 <= pos);
+  if (items.length === 0) return null;
+  const url = (p: string) => supabase.storage.from("handouts").getPublicUrl(p).data.publicUrl;
+
+  return (
+    <div className="pointer-events-auto absolute right-3 top-3 z-30">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="inline-flex items-center gap-1.5 rounded-full bg-black/70 px-3 py-1.5 text-xs font-medium text-white backdrop-blur hover:bg-black/90"
+      >
+        <Paperclip className="h-3.5 w-3.5" /> Downloads ({items.length})
+      </button>
+      {open && (
+        <div className="absolute right-0 mt-2 w-64 overflow-hidden rounded-xl border border-border bg-card shadow-xl">
+          <div className="flex items-center justify-between border-b border-border px-3 py-2">
+            <span className="text-xs font-semibold text-foreground">Downloads</span>
+            <button onClick={() => setOpen(false)} className="text-muted-foreground hover:text-foreground"><XIcon className="h-3.5 w-3.5" /></button>
+          </div>
+          <div className="max-h-64 overflow-y-auto">
+            {items.map((h) => (
+              <a key={h.id} href={url(h.file_path)} target="_blank" rel="noreferrer"
+                className="flex items-center gap-2 border-b border-border/50 px-3 py-2.5 text-sm text-foreground last:border-0 hover:bg-muted/50">
+                <FileText className="h-4 w-4 shrink-0 text-primary" />
+                <span className="truncate">{h.label}</span>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

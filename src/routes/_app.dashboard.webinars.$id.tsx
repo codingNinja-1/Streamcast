@@ -596,6 +596,112 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
   );
 }
 
+type Handout = { id: string; label: string; file_path: string; show_at_minutes: number };
+
+function HandoutsSection({ webinarId }: { webinarId: string }) {
+  const qc = useQueryClient();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [showAt, setShowAt] = useState(0);
+
+  const { data: handouts } = useQuery({
+    queryKey: ["handouts", webinarId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("webinar_handouts" as any)
+        .select("id,label,file_path,show_at_minutes")
+        .eq("webinar_id", webinarId)
+        .order("show_at_minutes", { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as unknown as Handout[];
+    },
+  });
+
+  const publicUrl = (path: string) => supabase.storage.from("handouts").getPublicUrl(path).data.publicUrl;
+
+  async function onPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (fileRef.current) fileRef.current.value = "";
+    if (!file) return;
+    if (file.size > 25 * 1024 * 1024) return toast.error("Max file size is 25 MB.");
+    setUploading(true);
+    try {
+      const safe = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const path = `${webinarId}/${crypto.randomUUID()}-${safe}`;
+      const { error: upErr } = await supabase.storage.from("handouts").upload(path, file, { upsert: false });
+      if (upErr) throw upErr;
+      const { error: insErr } = await supabase
+        .from("webinar_handouts" as any)
+        .insert({ webinar_id: webinarId, label: file.name, file_path: path, show_at_minutes: Math.max(0, Math.round(showAt) || 0) });
+      if (insErr) throw insErr;
+      toast.success("Handout added.");
+      qc.invalidateQueries({ queryKey: ["handouts", webinarId] });
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function remove(h: Handout) {
+    if (!confirm(`Remove "${h.label}"?`)) return;
+    try {
+      await supabase.storage.from("handouts").remove([h.file_path]);
+      const { error } = await supabase.from("webinar_handouts" as any).delete().eq("id", h.id);
+      if (error) throw error;
+      qc.invalidateQueries({ queryKey: ["handouts", webinarId] });
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  }
+
+  return (
+    <div className="mt-6 rounded-xl border border-border bg-card p-6 shadow-card">
+      <div className="mb-2 flex items-center gap-2">
+        <FileText className="h-5 w-5 text-primary" />
+        <h2 className="text-lg font-semibold">Handouts &amp; downloads</h2>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        Attach files (slides, PDFs, worksheets) — attendees can download them from the webinar room, revealed at the moment you choose.
+      </p>
+
+      <div className="mt-4 space-y-2">
+        {(handouts ?? []).length === 0 ? (
+          <p className="text-sm text-muted-foreground">No handouts yet.</p>
+        ) : (
+          (handouts ?? []).map((h) => (
+            <div key={h.id} className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2">
+              <a href={publicUrl(h.file_path)} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-2 text-sm text-primary hover:underline">
+                <FileText className="h-4 w-4 shrink-0" />
+                <span className="truncate">{h.label}</span>
+              </a>
+              <div className="flex shrink-0 items-center gap-3">
+                <span className="text-xs text-muted-foreground">{h.show_at_minutes > 0 ? `shows at ${h.show_at_minutes}m` : "from start"}</span>
+                <button onClick={() => remove(h)} className="text-muted-foreground hover:text-destructive" aria-label="Remove">
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      <input ref={fileRef} type="file" className="hidden" onChange={onPick} />
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <div>
+          <Label className="text-xs">Show after (minutes)</Label>
+          <Input type="number" min={0} value={showAt} onChange={(e) => setShowAt(Math.max(0, Number(e.target.value) || 0))} className="mt-1.5 w-32" />
+        </div>
+        <Button variant="outline" size="sm" disabled={uploading} onClick={() => fileRef.current?.click()}>
+          <Upload className="mr-1.5 h-3.5 w-3.5" />
+          {uploading ? "Uploading…" : "Add handout"}
+        </Button>
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">Set the minute into the webinar when this file should appear for attendees (0 = available immediately).</p>
+    </div>
+  );
+}
+
 function EmbedSection({ slug }: { slug: string }) {
   const [copied, setCopied] = useState(false);
   // Customization — baked into the iframe URL as query params (no server state).
@@ -1170,6 +1276,9 @@ function WebinarDetail() {
 
           {/* Embed form */}
           <EmbedSection slug={webinar.slug} />
+
+          {/* Handouts */}
+          <HandoutsSection webinarId={webinar.id} />
 
           {/* AI Chat */}
           <AiChatSection webinarId={webinar.id} title={webinar.title} durationMin={webinar.duration_min} muxAssetId={(webinar as any).mux_asset_id ?? null} initialCountry={(webinar as any).chat_country ?? null} initialTranscript={(webinar as any).transcript_cues ?? null} />

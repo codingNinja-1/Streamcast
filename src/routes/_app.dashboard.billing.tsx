@@ -45,6 +45,7 @@ function BillingPage() {
   const initCheckout = useServerFn(initializeSubscriptionCheckout);
   const getManageLink = useServerFn(getSubscriptionManageLink);
   const [busy, setBusy] = useState(false);
+  const [interval, setInterval] = useState<"monthly" | "annual">("monthly");
   const [pollCount, setPollCount] = useState(checkout === "success" ? 1 : 0);
 
   const { data: sub, refetch } = useQuery({
@@ -86,7 +87,7 @@ function BillingPage() {
       const accessToken = sess.session?.access_token;
       if (!accessToken) throw new Error("Not signed in");
       const { authorizationUrl } = await initCheckout({
-        data: { accessToken, callbackUrl: `${window.location.origin}/dashboard/billing?checkout=success` },
+        data: { accessToken, callbackUrl: `${window.location.origin}/dashboard/billing?checkout=success`, interval },
       });
       window.location.href = authorizationUrl;
     } catch (err) {
@@ -152,12 +153,44 @@ function BillingPage() {
           {!isPro && <div className="mt-4 text-xs font-medium text-primary">Current plan</div>}
         </div>
 
-        <div className={`rounded-xl border p-6 shadow-card ${isPro ? "border-primary bg-primary/5" : "border-border bg-card"}`}>
-          <div className="flex items-center gap-1.5">
-            <Sparkles className="h-4 w-4 text-primary" />
-            <h2 className="text-lg font-semibold">Pro</h2>
+        <div className={`rounded-xl border p-6 shadow-card ${isPro ? "border-primary bg-primary/5" : "border-primary bg-card"}`}>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Sparkles className="h-4 w-4 text-primary" />
+              <h2 className="text-lg font-semibold">Pro</h2>
+            </div>
+            {!isPro && (
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-500">
+                Founding price · limited
+              </span>
+            )}
           </div>
-          <p className="mt-1 text-2xl font-bold">{formatNaira(config.pro_price_naira)}<span className="text-sm font-normal text-muted-foreground">/mo</span></p>
+
+          {!isPro && (
+            <div className="mt-3 inline-flex rounded-lg border border-border p-0.5 text-xs">
+              <button
+                onClick={() => setInterval("monthly")}
+                className={`rounded-md px-3 py-1 ${interval === "monthly" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+              >
+                Monthly
+              </button>
+              <button
+                onClick={() => setInterval("annual")}
+                className={`rounded-md px-3 py-1 ${interval === "annual" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+              >
+                Annual · 2 months free
+              </button>
+            </div>
+          )}
+
+          {interval === "annual" && !isPro ? (
+            <p className="mt-2 text-2xl font-bold">
+              {formatNaira(config.pro_price_naira * 10)}<span className="text-sm font-normal text-muted-foreground">/yr</span>
+              <span className="ml-2 align-middle text-xs font-medium text-emerald-500">save {formatNaira(config.pro_price_naira * 2)}</span>
+            </p>
+          ) : (
+            <p className="mt-2 text-2xl font-bold">{formatNaira(config.pro_price_naira)}<span className="text-sm font-normal text-muted-foreground">/mo</span></p>
+          )}
           <ul className="mt-4 space-y-2 text-sm text-muted-foreground">
             <li>Everything in Free</li>
             <li>AI-generated replay chat</li>
@@ -182,7 +215,7 @@ function BillingPage() {
               disabled={busy}
               className="mt-4 w-full bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90"
             >
-              {busy ? "Loading…" : "Upgrade to Pro"}
+              {busy ? "Loading…" : interval === "annual" ? "Upgrade — Annual" : "Upgrade — Monthly"}
             </Button>
           )}
         </div>

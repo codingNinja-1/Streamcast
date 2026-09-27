@@ -25,25 +25,28 @@ function paystackHeaders() {
 }
 
 export const initializeSubscriptionCheckout = createServerFn({ method: "POST" })
-  .inputValidator(z.object({ accessToken: z.string().min(1), callbackUrl: z.string().url() }).parse)
+  .inputValidator(z.object({ accessToken: z.string().min(1), callbackUrl: z.string().url(), interval: z.enum(["monthly", "annual"]).optional() }).parse)
   .handler(async ({ data }) => {
     const { userId, email } = await getVerifiedUser(data.accessToken);
-    const planCode = process.env.PAYSTACK_PLAN_CODE;
-    if (!planCode) throw new Error("Paystack plan is not configured");
+    const annual = data.interval === "annual";
+    const planCode = annual ? process.env.PAYSTACK_PLAN_CODE_ANNUAL : process.env.PAYSTACK_PLAN_CODE;
+    if (!planCode) throw new Error(annual ? "The annual plan isn't set up yet — please use monthly for now." : "Paystack plan is not configured");
 
     // Amount comes from the admin-editable app_config (falls back to ₦5,000).
+    // Annual = 10× the monthly price (pay for 10 months, get 12 → 2 months free).
     // NOTE: the Paystack PLAN's own amount governs recurring charges, so when the
     // price is changed here the matching Paystack plan must be updated too.
     const { data: cfg } = await supabaseAdmin
       .from("app_config" as any).select("pro_price_naira").eq("id", true).maybeSingle();
     const priceNaira = (cfg as { pro_price_naira?: number } | null)?.pro_price_naira ?? 5000;
+    const amountNaira = annual ? priceNaira * 10 : priceNaira;
 
     const res = await fetch("https://api.paystack.co/transaction/initialize", {
       method: "POST",
       headers: paystackHeaders(),
       body: JSON.stringify({
         email,
-        amount: priceNaira * 100, // kobo (should match the Paystack plan amount)
+        amount: amountNaira * 100, // kobo (should match the Paystack plan amount)
         plan: planCode,
         currency: "NGN",
         callback_url: data.callbackUrl,

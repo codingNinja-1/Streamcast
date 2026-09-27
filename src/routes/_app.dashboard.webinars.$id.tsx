@@ -596,6 +596,20 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
   );
 }
 
+function ProVideoLock() {
+  return (
+    <div className="rounded-lg border border-primary/30 bg-primary/5 p-3">
+      <div className="flex items-center gap-1.5 text-sm font-medium">
+        <Lock className="h-3.5 w-3.5 text-primary" /> Pro feature
+      </div>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Adding a video to a recurring webinar requires Pro.{" "}
+        <Link to="/dashboard/billing" className="text-primary underline">Upgrade</Link> to unlock.
+      </p>
+    </div>
+  );
+}
+
 type Handout = { id: string; label: string; file_path: string; show_at_minutes: number };
 
 function HandoutsSection({ webinarId }: { webinarId: string }) {
@@ -1107,6 +1121,9 @@ function WebinarDetail() {
   }
 
   const publicUrl = `${window.location.origin}/w/${webinar.slug}`;
+  // Recurring webinars are a Pro feature. Grandfathered free hosts keep their
+  // existing automated webinar but can't ADD a video to it without upgrading.
+  const videoLocked = !!(webinar as any).is_automated && !isPro;
 
   async function copyUrl() {
     await navigator.clipboard.writeText(publicUrl);
@@ -1338,11 +1355,15 @@ function WebinarDetail() {
                 <div className="flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-400">
                   <CheckCircle2 className="h-3.5 w-3.5" /> Ready
                 </div>
-                <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
-                  <Upload className="mr-1 h-3.5 w-3.5" /> Replace
-                </Button>
+                {!videoLocked && (
+                  <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+                    <Upload className="mr-1 h-3.5 w-3.5" /> Replace
+                  </Button>
+                )}
                 <Button variant="ghost" size="sm" onClick={handleRemoveMux}>Remove</Button>
               </div>
+            ) : videoLocked ? (
+              <ProVideoLock />
             ) : uploadStatus === "uploading" ? (
               <div className="space-y-1.5">
                 <div className="text-xs text-muted-foreground">Uploading… {uploadProgress}%</div>
@@ -1375,23 +1396,31 @@ function WebinarDetail() {
               <h2 className="text-base font-semibold">YouTube (fallback)</h2>
             </div>
             <p className="mb-3 text-xs text-muted-foreground">Paste a YouTube URL to simulate live with a pre-recorded video.</p>
-            <div className="space-y-2">
-              <Input
-                value={youtubeUrl}
-                onChange={(e) => setYoutubeUrl(e.target.value)}
-                placeholder="https://youtu.be/…"
-                className="text-sm"
-              />
-              <div className="flex gap-2">
-                <Button size="sm" onClick={() => saveYoutube.mutate(youtubeUrl)}
-                  disabled={saveYoutube.isPending || (youtubeUrl ?? "") === (webinar.youtube_url ?? "")}>
-                  <Save className="mr-1 h-3.5 w-3.5" /> Save
-                </Button>
-                {webinar.youtube_url && (
-                  <Button variant="ghost" size="sm" onClick={() => { setYoutubeUrl(""); saveYoutube.mutate(""); }}>Remove</Button>
+            {videoLocked && !webinar.youtube_url ? (
+              <ProVideoLock />
+            ) : (
+              <div className="space-y-2">
+                {!videoLocked && (
+                  <Input
+                    value={youtubeUrl}
+                    onChange={(e) => setYoutubeUrl(e.target.value)}
+                    placeholder="https://youtu.be/…"
+                    className="text-sm"
+                  />
                 )}
+                <div className="flex gap-2">
+                  {!videoLocked && (
+                    <Button size="sm" onClick={() => saveYoutube.mutate(youtubeUrl)}
+                      disabled={saveYoutube.isPending || (youtubeUrl ?? "") === (webinar.youtube_url ?? "")}>
+                      <Save className="mr-1 h-3.5 w-3.5" /> Save
+                    </Button>
+                  )}
+                  {webinar.youtube_url && (
+                    <Button variant="ghost" size="sm" onClick={() => { setYoutubeUrl(""); saveYoutube.mutate(""); }}>Remove</Button>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Pay Now Button */}

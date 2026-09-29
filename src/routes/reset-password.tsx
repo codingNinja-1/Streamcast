@@ -1,11 +1,12 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Video, Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
+import { Logo } from "@/components/brand-logo";
 
 export const Route = createFileRoute("/reset-password")({
   head: () => ({ meta: [{ title: "Reset password — Convo" }] }),
@@ -56,10 +57,7 @@ function ResetPasswordPage() {
     <div className="grid min-h-screen place-items-center bg-hero px-4">
       <div className="w-full max-w-md">
         <Link to="/" className="mb-8 flex items-center justify-center gap-2">
-          <div className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-primary shadow-glow">
-            <Video className="h-4 w-4 text-primary-foreground" />
-          </div>
-          <span className="text-lg font-semibold">Convo</span>
+          <Logo size={28} />
         </Link>
         <div className="rounded-2xl border border-border bg-card p-8 shadow-card">
           <h1 className="text-2xl font-semibold">Set a new password</h1>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Convo favicon (small-size cut, 64px and below)">
+<title>Convo favicon (small-size cut, 64px and below)</title>
+<defs><linearGradient id="convo-grad" gradientUnits="userSpaceOnUse" x1="-200" y1="200" x2="150" y2="-200"><stop offset="0" stop-color="#3B9BFF"/><stop offset="1" stop-color="#22D3EE"/></linearGradient></defs>
+<rect width="512" height="512" rx="96" fill="#0A0E1A"/>
+<g transform="translate(288 256) scale(1.04)"><path fill="url(#convo-grad)" d="M146.3 -136.37A200 200 0 0 0 -200 0V184A16 16 0 0 0 -184 200H0A200 200 0 0 0 146.3 136.37A16 16 0 0 0 144.44 112.85L96.9 75.7A16 16 0 0 0 75.81 76.92A108 108 0 1 1 75.81 -76.92A16 16 0 0 0 96.9 -75.7L144.44 -112.85A16 16 0 0 0 146.3 -136.37Z"/><path fill="#FFFFFF" d="M-30.77 -47.51A16 16 0 0 1 -6.87 -61.42L76.75 -13.91A16 16 0 0 1 76.75 13.91L-6.87 61.42A16 16 0 0 1 -30.77 47.51Z"/></g>
+</svg>

@@ -54,9 +54,9 @@ export function renderTemplateEmail(opts: {
     .join("\n");
 
   const cta = joinUrl
-    ? `<p style="margin:24px 0;"><a href="${joinUrl}" style="background:#6366f1;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">${ctaLabel ?? "Open webinar room"}</a></p>`
+    ? `<p style="margin:24px 0;"><a href="${joinUrl}" style="background:#0072E8;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">${ctaLabel ?? "Open webinar room"}</a></p>`
     : registrationUrl
-      ? `<p style="margin:24px 0;"><a href="${registrationUrl}" style="background:#6366f1;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">View webinar</a></p>`
+      ? `<p style="margin:24px 0;"><a href="${registrationUrl}" style="background:#0072E8;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600;display:inline-block;">View webinar</a></p>`
       : "";
 
   const html = `<!doctype html><html><body style="margin:0;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#111;">

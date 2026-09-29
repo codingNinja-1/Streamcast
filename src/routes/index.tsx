@@ -1,14 +1,15 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Video, Radio, Users, BarChart3, MessageSquare, Calendar, ArrowRight, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Logo } from "@/components/brand-logo";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Convo — Run live webinars that convert" },
-      { name: "description", content: "A modern webinar platform with live streaming, real-time chat, polls, Q&A, and automated reminders. Built for creators, marketers, and SaaS teams." },
-      { property: "og:title", content: "Convo — Live webinars done right" },
-      { property: "og:description", content: "Live streaming, real-time chat, polls, Q&A, and automated reminders." },
+      { title: "Convo — Automated webinars that feel live" },
+      { name: "description", content: "Record your webinar once. Convo presents it on your schedule with a countdown, reminder emails and a Pay Now button, priced in Naira." },
+      { property: "og:title", content: "Convo: automated webinars that feel live" },
+      { property: "og:description", content: "Record once. Present every night. Priced in Naira." },
     ],
   }),
   component: Landing,
@@ -19,10 +20,7 @@ function Landing() {
     <div className="min-h-screen bg-hero text-foreground">
       <header className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
         <Link to="/" className="flex items-center gap-2">
-          <div className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-primary shadow-glow">
-            <Video className="h-4 w-4 text-primary-foreground" />
-          </div>
-          <span className="text-lg font-semibold">Convo</span>
+          <Logo size={28} />
         </Link>
         <nav className="flex items-center gap-2">
           <Link to="/login"><Button variant="ghost" size="sm">Sign in</Button></Link>

@@ -1,5 +1,5 @@
 import { Link, Outlet, useNavigate, useLocation } from "@tanstack/react-router";
-import { Video, LayoutDashboard, Plus, LogOut, Mail, ShieldCheck, CreditCard, X, Info, AlertTriangle, CheckCircle2, Bell, UserPlus, CreditCard as CreditCardIcon, Users, Megaphone } from "lucide-react";
+import { LayoutDashboard, Plus, LogOut, Mail, ShieldCheck, CreditCard, X, Info, AlertTriangle, CheckCircle2, Bell, UserPlus, CreditCard as CreditCardIcon, Users, Megaphone } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -7,6 +7,7 @@ import { useAppConfig } from "@/hooks/use-app-config";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { Logo } from "@/components/brand-logo";
 
 export function AppShell() {
   const { user, loading } = useAuth();
@@ -59,10 +60,7 @@ export function AppShell() {
       <aside className="hidden w-60 flex-col border-r border-sidebar-border bg-sidebar p-4 md:flex">
         <div className="mb-8 flex items-center justify-between px-2">
           <Link to="/" className="flex items-center gap-2">
-            <div className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-primary shadow-glow">
-              <Video className="h-4 w-4 text-primary-foreground" />
-            </div>
-            <span className="text-lg font-semibold tracking-tight">Convo</span>
+            <Logo size={28} />
           </Link>
           <NotificationCenter />
         </div>
@@ -81,10 +79,7 @@ export function AppShell() {
       {/* Mobile top header */}
       <div className="fixed inset-x-0 top-0 z-40 flex items-center justify-between border-b border-border bg-background/95 px-4 py-3 backdrop-blur md:hidden">
         <Link to="/" className="flex items-center gap-2">
-          <div className="grid h-7 w-7 place-items-center rounded-lg bg-gradient-primary shadow-glow">
-            <Video className="h-3.5 w-3.5 text-primary-foreground" />
-          </div>
-          <span className="text-base font-semibold tracking-tight">Convo</span>
+          <Logo size={24} />
         </Link>
         <div className="flex items-center gap-1">
           <NotificationCenter />

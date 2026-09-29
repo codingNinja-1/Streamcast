@@ -58,6 +58,79 @@ export const initializeSubscriptionCheckout = createServerFn({ method: "POST" })
     return { authorizationUrl: json.data.authorization_url, reference: json.data.reference };
   });
 
+// Pro paid by transfer: a one-off charge with NO plan, so Paystack offers every
+// channel (bank transfer, USSD, card). Grants a fixed period with no auto-debit;
+// see pro-transfer.server.ts for the grant, reminders and expiry.
+export const initializeTransferCheckout = createServerFn({ method: "POST" })
+  .inputValidator(z.object({ accessToken: z.string().min(1), callbackUrl: z.string().url(), interval: z.enum(["monthly", "annual"]) }).parse)
+  .handler(async ({ data }) => {
+    const { userId, email } = await getVerifiedUser(data.accessToken);
+    const { getSubscriptionRow, hasAutoRenewingCard } = await import("@/lib/pro-transfer.server");
+    if (hasAutoRenewingCard(await getSubscriptionRow(userId))) {
+      throw new Error("Your Pro already renews by card. Cancel it from Manage subscription first if you'd rather pay by transfer.");
+    }
+
+    const { data: cfg } = await supabaseAdmin
+      .from("app_config" as any).select("pro_price_naira").eq("id", true).maybeSingle();
+    const priceNaira = (cfg as { pro_price_naira?: number } | null)?.pro_price_naira ?? 5000;
+    const amountNaira = data.interval === "annual" ? priceNaira * 10 : priceNaira;
+
+    const res = await fetch("https://api.paystack.co/transaction/initialize", {
+      method: "POST",
+      headers: paystackHeaders(),
+      body: JSON.stringify({
+        email,
+        amount: amountNaira * 100,
+        currency: "NGN",
+        callback_url: data.callbackUrl,
+        metadata: { type: "pro_transfer", user_id: userId, interval: data.interval },
+      }),
+    });
+    const json = (await res.json()) as { status: boolean; message?: string; data?: { authorization_url: string; reference: string } };
+    if (!json.status || !json.data) throw new Error(json.message || "Could not start checkout");
+    return { authorizationUrl: json.data.authorization_url, reference: json.data.reference };
+  });
+
+// Confirm a transfer payment on return from Paystack and grant Pro straight
+// away, without waiting for the webhook. Idempotent with the webhook.
+export const verifyProTransfer = createServerFn({ method: "POST" })
+  .inputValidator(z.object({ accessToken: z.string().min(1), reference: z.string().min(1).max(200) }).parse)
+  .handler(async ({ data }): Promise<{ active: boolean; periodEnd: string | null; pending?: boolean }> => {
+    const { userId } = await getVerifiedUser(data.accessToken);
+    const res = await fetch(
+      `https://api.paystack.co/transaction/verify/${encodeURIComponent(data.reference)}`,
+      { headers: paystackHeaders() },
+    );
+    const json = (await res.json()) as {
+      status: boolean;
+      data?: {
+        status: string; reference: string; amount: number; currency?: string; channel?: string; paid_at?: string;
+        customer?: { email?: string; customer_code?: string };
+        metadata?: { type?: string; user_id?: string; interval?: string };
+      };
+    };
+    const tx = json.data;
+    // Transfers can take a few minutes to confirm; the webhook grants Pro then.
+    if (!json.status || !tx) return { active: false, periodEnd: null };
+    if (tx.status !== "success") return { active: false, periodEnd: null, pending: tx.status === "pending" || tx.status === "ongoing" };
+    const md = tx.metadata ?? {};
+    if (md.type !== "pro_transfer" || md.user_id !== userId) return { active: false, periodEnd: null };
+
+    const { grantTransferPro } = await import("@/lib/pro-transfer.server");
+    const { periodEnd } = await grantTransferPro({
+      userId,
+      reference: tx.reference,
+      amountKobo: tx.amount,
+      currency: tx.currency,
+      channel: tx.channel,
+      paidAt: tx.paid_at,
+      email: tx.customer?.email,
+      customerCode: tx.customer?.customer_code,
+      interval: md.interval === "annual" ? "annual" : "monthly",
+    });
+    return { active: true, periodEnd };
+  });
+
 // One-time purchase of simulated viewers for a webinar (₦1000 per 100).
 // Not a subscription — no plan on the transaction, so the webhook treats it
 // as a one-off charge (see paystack.ts, viewer_boost branch).

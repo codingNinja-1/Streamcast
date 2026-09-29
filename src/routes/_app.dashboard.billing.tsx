@@ -1,19 +1,28 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { CreditCard, CheckCircle2, AlertTriangle, Sparkles } from "lucide-react";
+import { CreditCard, CheckCircle2, AlertTriangle, Sparkles, Landmark } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserPlan } from "@/hooks/use-user-plan";
 import { useAppConfig, formatNaira } from "@/hooks/use-app-config";
 import { Button } from "@/components/ui/button";
-import { initializeSubscriptionCheckout, getSubscriptionManageLink } from "@/lib/paystack.functions";
+import {
+  initializeSubscriptionCheckout,
+  initializeTransferCheckout,
+  verifyProTransfer,
+  getSubscriptionManageLink,
+} from "@/lib/paystack.functions";
 import { toast } from "sonner";
 import { Gift, Copy } from "lucide-react";
 
-const search = z.object({ checkout: z.enum(["success"]).optional() });
+// Paystack appends ?reference=…&trxref=… to the callback URL.
+const search = z.object({
+  checkout: z.enum(["success", "transfer"]).optional().catch(undefined),
+  reference: z.string().max(200).optional().catch(undefined),
+});
 
 export const Route = createFileRoute("/_app/dashboard/billing")({
   validateSearch: search,
@@ -24,11 +33,21 @@ export const Route = createFileRoute("/_app/dashboard/billing")({
 type SubscriptionRow = {
   status: "active" | "non_renewing" | "attention" | "cancelled" | "expired";
   current_period_end: string | null;
+  payment_method: "card" | "transfer" | null;
 };
+
+async function getAccessToken() {
+  const { data: sess } = await supabase.auth.getSession();
+  const accessToken = sess.session?.access_token;
+  if (!accessToken) throw new Error("Not signed in");
+  return accessToken;
+}
 
 function BillingPage() {
   const { user } = useAuth();
-  const { checkout } = Route.useSearch();
+  const { checkout, reference } = Route.useSearch();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { isPro } = useUserPlan();
   const config = useAppConfig();
 
@@ -43,10 +62,16 @@ function BillingPage() {
     },
   });
   const initCheckout = useServerFn(initializeSubscriptionCheckout);
+  const initTransfer = useServerFn(initializeTransferCheckout);
+  const verifyTransfer = useServerFn(verifyProTransfer);
   const getManageLink = useServerFn(getSubscriptionManageLink);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<null | "card" | "transfer" | "manage">(null);
   const [interval, setInterval] = useState<"monthly" | "annual">("monthly");
   const [pollCount, setPollCount] = useState(checkout === "success" ? 1 : 0);
+  const [transferState, setTransferState] = useState<null | "checking" | "pending" | "done">(
+    checkout === "transfer" && reference ? "checking" : null,
+  );
+  const verifiedRef = useRef(false);
 
   const { data: sub, refetch } = useQuery({
     queryKey: ["subscription", user?.id],
@@ -54,7 +79,7 @@ function BillingPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("subscriptions" as any)
-        .select("status,current_period_end")
+        .select("status,current_period_end,payment_method")
         .eq("user_id", user!.id)
         .maybeSingle();
       if (error) throw error;
@@ -77,42 +102,80 @@ function BillingPage() {
     if (checkout === "success" && sub?.status === "active") {
       toast.success("You're on Pro!");
       setPollCount(0);
+      queryClient.invalidateQueries({ queryKey: ["user-plan"] });
     }
-  }, [checkout, sub?.status]);
+  }, [checkout, sub?.status, queryClient]);
 
-  async function handleUpgrade() {
-    setBusy(true);
+  // Returning from a transfer checkout: confirm the payment with Paystack
+  // directly so Pro turns on without waiting for the webhook.
+  useEffect(() => {
+    if (checkout !== "transfer" || !reference || !user?.id || verifiedRef.current) return;
+    verifiedRef.current = true;
+    (async () => {
+      try {
+        const res = await verifyTransfer({ data: { accessToken: await getAccessToken(), reference } });
+        if (res.active) {
+          setTransferState("done");
+          toast.success("Payment received. You're on Pro!");
+          await refetch();
+          queryClient.invalidateQueries({ queryKey: ["user-plan"] });
+          navigate({ to: "/dashboard/billing", search: {}, replace: true });
+        } else {
+          setTransferState("pending");
+        }
+      } catch {
+        setTransferState("pending");
+      }
+    })();
+  }, [checkout, reference, user?.id, verifyTransfer, refetch, queryClient, navigate]);
+
+  async function handleCard() {
+    setBusy("card");
     try {
-      const { data: sess } = await supabase.auth.getSession();
-      const accessToken = sess.session?.access_token;
-      if (!accessToken) throw new Error("Not signed in");
       const { authorizationUrl } = await initCheckout({
-        data: { accessToken, callbackUrl: `${window.location.origin}/dashboard/billing?checkout=success`, interval },
+        data: { accessToken: await getAccessToken(), callbackUrl: `${window.location.origin}/dashboard/billing?checkout=success`, interval },
       });
       window.location.href = authorizationUrl;
     } catch (err) {
       toast.error((err as Error).message);
-      setBusy(false);
+      setBusy(null);
+    }
+  }
+
+  async function handleTransfer() {
+    setBusy("transfer");
+    try {
+      const { authorizationUrl } = await initTransfer({
+        data: { accessToken: await getAccessToken(), callbackUrl: `${window.location.origin}/dashboard/billing?checkout=transfer`, interval },
+      });
+      window.location.href = authorizationUrl;
+    } catch (err) {
+      toast.error((err as Error).message);
+      setBusy(null);
     }
   }
 
   async function handleManage() {
-    setBusy(true);
+    setBusy("manage");
     try {
-      const { data: sess } = await supabase.auth.getSession();
-      const accessToken = sess.session?.access_token;
-      if (!accessToken) throw new Error("Not signed in");
-      const { link } = await getManageLink({ data: { accessToken } });
+      const { link } = await getManageLink({ data: { accessToken: await getAccessToken() } });
       window.location.href = link;
     } catch (err) {
       toast.error((err as Error).message);
-      setBusy(false);
+      setBusy(null);
     }
   }
 
-  const periodEndStr = sub?.current_period_end
-    ? new Date(sub.current_period_end).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })
+  const fmtDate = (iso: string) =>
+    new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  const periodEndStr = sub?.current_period_end ? fmtDate(sub.current_period_end) : null;
+  const paidByTransfer = sub?.payment_method === "transfer";
+  const daysLeft = sub?.current_period_end
+    ? Math.ceil((new Date(sub.current_period_end).getTime() - Date.now()) / 86400000)
     : null;
+  // Transfer payers top up from here; card subscribers manage through Paystack.
+  const showPlanPicker = !isPro || paidByTransfer;
+  const price = interval === "annual" ? config.pro_price_naira * 10 : config.pro_price_naira;
 
   return (
     <div className="mx-auto max-w-3xl p-6 md:p-10">
@@ -127,17 +190,46 @@ function BillingPage() {
         </div>
       )}
 
-      {sub?.status === "non_renewing" && periodEndStr && (
+      {transferState === "checking" && (
+        <div className="mb-6 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm">
+          Confirming your payment with Paystack…
+        </div>
+      )}
+      {transferState === "pending" && !isPro && (
+        <div className="mb-6 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm">
+          We haven't received confirmation of your transfer yet. Bank transfers can take a few minutes. Pro turns on
+          automatically as soon as Paystack confirms it, and you'll get a notification.
+        </div>
+      )}
+
+      {sub?.status === "non_renewing" && !paidByTransfer && periodEndStr && (
         <div className="mb-6 flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-500">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           Your subscription will end on {periodEndStr} — you'll move to Free after that. Pro features remain until then.
         </div>
       )}
 
-      {sub?.status === "attention" && (
-        <div className="mb-6 flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+      {isPro && paidByTransfer && daysLeft !== null && daysLeft <= 3 && (
+        <div className="mb-6 flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-500">
           <AlertTriangle className="h-4 w-4 shrink-0" />
-          We couldn't process your last payment — please update your card.
+          Your Pro ends on {periodEndStr}. Renew below to keep it. Nothing renews automatically.
+        </div>
+      )}
+
+      {sub?.status === "attention" && (
+        <div className="mb-6 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            We couldn't process your last card payment. Update your card, or pay by transfer instead.
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={handleManage} disabled={!!busy}>
+              <CreditCard className="mr-1.5 h-3.5 w-3.5" /> {busy === "manage" ? "Loading…" : "Update card"}
+            </Button>
+            <Button size="sm" variant="outline" onClick={handleTransfer} disabled={!!busy}>
+              <Landmark className="mr-1.5 h-3.5 w-3.5" /> {busy === "transfer" ? "Loading…" : `Pay ${formatNaira(price)} by transfer`}
+            </Button>
+          </div>
         </div>
       )}
 
@@ -167,7 +259,7 @@ function BillingPage() {
             )}
           </div>
 
-          {!isPro && (
+          {showPlanPicker && (
             <div className="mt-3 inline-flex rounded-lg border border-border p-0.5 text-xs">
               <button
                 onClick={() => setInterval("monthly")}
@@ -184,7 +276,7 @@ function BillingPage() {
             </div>
           )}
 
-          {interval === "annual" && !isPro ? (
+          {interval === "annual" && showPlanPicker ? (
             <p className="mt-2 text-2xl font-bold">
               {formatNaira(config.pro_price_naira * 10)}<span className="text-sm font-normal text-muted-foreground">/yr</span>
               <span className="ml-2 align-middle text-xs font-medium text-emerald-500">save {formatNaira(config.pro_price_naira * 2)}</span>
@@ -200,26 +292,49 @@ function BillingPage() {
             <li>Recordings kept indefinitely</li>
           </ul>
 
-          {isPro ? (
-            <div className="mt-4 space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-500">
-                <CheckCircle2 className="h-3.5 w-3.5" /> Current plan
-                {periodEndStr && sub?.status === "active" && <span className="text-muted-foreground font-normal">· renews {periodEndStr}</span>}
-              </div>
-              <Button size="sm" variant="outline" onClick={handleManage} disabled={busy} className="w-full">
-                <CreditCard className="mr-1.5 h-3.5 w-3.5" />
-                {busy ? "Loading…" : "Manage subscription"}
-              </Button>
+          {isPro && (
+            <div className="mt-4 flex items-center gap-1.5 text-xs font-medium text-emerald-500">
+              <CheckCircle2 className="h-3.5 w-3.5" /> Current plan
+              {periodEndStr && sub?.status === "active" && (
+                <span className="text-muted-foreground font-normal">
+                  · {paidByTransfer ? `paid until ${periodEndStr}` : `renews ${periodEndStr}`}
+                </span>
+              )}
             </div>
-          ) : (
-            <Button
-              size="sm"
-              onClick={handleUpgrade}
-              disabled={busy}
-              className="mt-4 w-full bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90"
-            >
-              {busy ? "Loading…" : interval === "annual" ? "Upgrade — Annual" : "Upgrade — Monthly"}
+          )}
+
+          {isPro && !paidByTransfer ? (
+            <Button size="sm" variant="outline" onClick={handleManage} disabled={!!busy} className="mt-2 w-full">
+              <CreditCard className="mr-1.5 h-3.5 w-3.5" />
+              {busy === "manage" ? "Loading…" : "Manage subscription"}
             </Button>
+          ) : (
+            <div className="mt-4 space-y-2">
+              {!isPro && (
+                <Button
+                  size="sm"
+                  onClick={handleCard}
+                  disabled={!!busy}
+                  className="w-full bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90"
+                >
+                  <CreditCard className="mr-1.5 h-3.5 w-3.5" />
+                  {busy === "card" ? "Loading…" : "Pay with card · auto-renews"}
+                </Button>
+              )}
+              <Button size="sm" variant="outline" onClick={handleTransfer} disabled={!!busy} className="w-full">
+                <Landmark className="mr-1.5 h-3.5 w-3.5" />
+                {busy === "transfer"
+                  ? "Loading…"
+                  : isPro
+                    ? `Add ${interval === "annual" ? "a year" : "a month"} by transfer`
+                    : "Pay by transfer · no auto-debit"}
+              </Button>
+              <p className="text-[11px] leading-snug text-muted-foreground">
+                {isPro
+                  ? `Added on top of your current period. Bank transfer, USSD or card, paid once.`
+                  : `Transfer, USSD or card, paid once. Pro runs for ${interval === "annual" ? "1 year" : "30 days"} and we'll remind you before it ends.`}
+              </p>
+            </div>
           )}
         </div>
       </div>

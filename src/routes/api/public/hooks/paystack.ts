@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import crypto from "node:crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { notifyAdmins, naira, createAdminNotification } from "@/lib/admin-notify";
+import { grantTransferPro } from "@/lib/pro-transfer.server";
 
 type PaystackEvent = {
   event: string;
@@ -11,7 +12,7 @@ type PaystackEvent = {
     currency?: string;
     channel?: string;
     paid_at?: string;
-    metadata?: { user_id?: string; type?: string; webinar_id?: string; quantity?: number | string };
+    metadata?: { user_id?: string; type?: string; webinar_id?: string; quantity?: number | string; interval?: string };
     plan?: string | { plan_code?: string } | null;
     subscription_code?: string;
     email_token?: string;
@@ -136,6 +137,22 @@ async function routeEvent(evt: PaystackEvent) {
         }
         return;
       }
+      // Pro paid by transfer (one-off, no plan): grant a fixed period.
+      if (evt.data.metadata?.type === "pro_transfer") {
+        if (!evt.data.reference || typeof evt.data.amount !== "number") return;
+        await grantTransferPro({
+          userId,
+          reference: evt.data.reference,
+          amountKobo: evt.data.amount,
+          currency: evt.data.currency,
+          channel: evt.data.channel,
+          paidAt: evt.data.paid_at,
+          email: evt.data.customer?.email,
+          customerCode: evt.data.customer?.customer_code,
+          interval: evt.data.metadata.interval === "annual" ? "annual" : "monthly",
+        });
+        return;
+      }
       // Otherwise only relevant if this charge is tied to a subscription plan.
       if (!evt.data.plan) return;
       await upsertForUser(userId, {
@@ -143,6 +160,7 @@ async function routeEvent(evt: PaystackEvent) {
         paystack_customer_code: evt.data.customer?.customer_code ?? null,
         last_transaction_reference: evt.data.reference ?? null,
         last_failure_reason: null, // a successful charge clears any prior failure
+        payment_method: "card",
       });
       const subIsNew = await recordTransaction(evt, userId);
       if (subIsNew) {
@@ -178,6 +196,8 @@ async function routeEvent(evt: PaystackEvent) {
         paystack_plan_code: planCode,
         current_period_end: evt.data.next_payment_date ?? null,
         cancel_at_period_end: false,
+        payment_method: "card",
+        renewal_reminder_sent_at: null,
       });
       return;
     }

@@ -146,8 +146,9 @@ function BillingPage() {
           <h2 className="text-lg font-semibold">Free</h2>
           <p className="mt-1 text-2xl font-bold">₦0<span className="text-sm font-normal text-muted-foreground">/mo</span></p>
           <ul className="mt-4 space-y-2 text-sm text-muted-foreground">
-            <li>Unlimited live &amp; automated webinars</li>
-            <li>Real-time chat, polls, Q&amp;A</li>
+            <li>Unlimited live webinars</li>
+            <li>Real-time chat</li>
+            <li>Branded registration pages</li>
             <li>Recordings kept for 7 days</li>
           </ul>
           {!isPro && <div className="mt-4 text-xs font-medium text-primary">Current plan</div>}
@@ -193,7 +194,9 @@ function BillingPage() {
           )}
           <ul className="mt-4 space-y-2 text-sm text-muted-foreground">
             <li>Everything in Free</li>
+            <li>Automated webinars on a recurring schedule</li>
             <li>AI-generated replay chat</li>
+            <li>Export registrants to CSV</li>
             <li>Recordings kept indefinitely</li>
           </ul>
 

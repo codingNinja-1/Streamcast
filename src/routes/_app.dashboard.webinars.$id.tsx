@@ -731,12 +731,16 @@ function HandoutsSection({ webinarId }: { webinarId: string }) {
                     className="h-8 w-16 px-2 text-sm"
                   />
                 </label>
-                {edits[h.id] !== undefined && Number(edits[h.id]) !== h.show_at_minutes && (
-                  <Button size="sm" className="h-8" onClick={() => saveMinute(h)} disabled={savingId === h.id}>
-                    <Save className="mr-1 h-3.5 w-3.5" />
-                    {savingId === h.id ? "Saving…" : "Save"}
-                  </Button>
-                )}
+                <Button
+                  size="sm"
+                  variant={edits[h.id] !== undefined && Number(edits[h.id]) !== h.show_at_minutes ? "default" : "outline"}
+                  className="h-8"
+                  onClick={() => saveMinute(h)}
+                  disabled={savingId === h.id || edits[h.id] === undefined || Number(edits[h.id]) === h.show_at_minutes}
+                >
+                  <Save className="mr-1 h-3.5 w-3.5" />
+                  {savingId === h.id ? "Saving…" : "Save"}
+                </Button>
                 <button onClick={() => remove(h)} className="text-muted-foreground hover:text-destructive" aria-label="Remove">
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -749,7 +753,7 @@ function HandoutsSection({ webinarId }: { webinarId: string }) {
       <input ref={fileRef} type="file" className="hidden" onChange={onPick} />
       <div className="mt-3 flex flex-wrap items-end gap-3">
         <div>
-          <Label className="text-xs">New file shows at minute</Label>
+          <Label className="text-xs">Minute for the next file you upload</Label>
           <Input type="number" min={0} value={showAt} onChange={(e) => setShowAt(Math.max(0, Number(e.target.value) || 0))} className="mt-1.5 w-32" />
         </div>
         <Button variant="outline" size="sm" disabled={uploading} onClick={() => fileRef.current?.click()}>
@@ -757,7 +761,7 @@ function HandoutsSection({ webinarId }: { webinarId: string }) {
           {uploading ? "Uploading…" : "Add handout"}
         </Button>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">Set the minute before you upload, or change it on any file above and press Save. 0 = available from the start.</p>
+      <p className="mt-2 text-xs text-muted-foreground">To change a file that's already added, edit its minute above and press Save. 0 = available from the start.</p>
     </div>
   );
 }

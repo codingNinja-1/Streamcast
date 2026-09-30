@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp, Settings, Gift, Megaphone } from "lucide-react";
+import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp, Settings, Gift, Megaphone, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { getBillingOverview } from "@/lib/admin-billing.functions";
 import { getAdminUsers, getReferralAudit } from "@/lib/admin-users.functions";
+import { adminEndWebinarSession, adminDeleteWebinar } from "@/lib/admin-webinars.functions";
 import { toast } from "sonner";
 
 function naira(kobo: number) {
@@ -101,14 +102,32 @@ function AdminPage() {
     refetchInterval: 60000,
   });
 
+  const adminEnd = useServerFn(adminEndWebinarSession);
+  const adminDelete = useServerFn(adminDeleteWebinar);
+  const accessToken = async () => (await supabase.auth.getSession()).data.session?.access_token ?? "";
+
+  // Ends every live showing of a webinar (automated or one-off) via the server,
+  // since row-level security only lets a host change their own webinar.
   const endOccurrence = useMutation({
-    mutationFn: async (occurrenceId: string) => {
-      setEndingId(occurrenceId);
-      const { error } = await supabase.rpc("end_occurrence" as any, { _occurrence_id: occurrenceId });
-      if (error) throw error;
+    mutationFn: async (webinarId: string) => {
+      setEndingId(webinarId);
+      await adminEnd({ data: { accessToken: await accessToken(), webinarId } });
     },
     onSuccess: () => {
       toast.success("Session ended.");
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+    onSettled: () => setEndingId(null),
+  });
+
+  const deleteWebinar = useMutation({
+    mutationFn: async (webinarId: string) => {
+      setEndingId(webinarId);
+      await adminDelete({ data: { accessToken: await accessToken(), webinarId } });
+    },
+    onSuccess: () => {
+      toast.success("Webinar deleted. The host has been notified.");
       qc.invalidateQueries({ queryKey: ["admin-overview"] });
     },
     onError: (e: Error) => toast.error(e.message),
@@ -538,18 +557,33 @@ function AdminPage() {
                   <td className="p-3">{regCountByWebinar.get(w.id) ?? 0}</td>
                   <td className="p-3 text-muted-foreground">{new Date(w.created_at).toLocaleDateString()}</td>
                   <td className="p-3 text-right">
-                    {nextOcc?.status === "live" && (
+                    <div className="flex items-center justify-end gap-2">
+                      {(nextOcc?.status === "live" || w.status === "live") && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={endingId === w.id}
+                          onClick={() => {
+                            if (confirm(`End the live session for "${w.title}"?`)) endOccurrence.mutate(w.id);
+                          }}
+                        >
+                          {endingId === w.id && endOccurrence.isPending ? "Ending…" : "End session"}
+                        </Button>
+                      )}
                       <Button
                         size="sm"
-                        variant="outline"
-                        disabled={endingId === nextOcc.id}
+                        variant="ghost"
+                        className="text-muted-foreground hover:text-destructive"
+                        disabled={endingId === w.id}
+                        aria-label={`Delete ${w.title}`}
+                        title="Delete webinar"
                         onClick={() => {
-                          if (confirm(`End the live session for "${w.title}"?`)) endOccurrence.mutate(nextOcc.id);
+                          if (confirm(`Delete "${w.title}" by ${nameByHost.get(w.host_id) ?? "this host"}? This cannot be undone.`)) deleteWebinar.mutate(w.id);
                         }}
                       >
-                        {endingId === nextOcc.id ? "Ending…" : "End session"}
+                        <Trash2 className="h-4 w-4" />
                       </Button>
-                    )}
+                    </div>
                   </td>
                 </tr>
               );

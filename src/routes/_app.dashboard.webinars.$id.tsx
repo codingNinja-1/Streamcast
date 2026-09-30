@@ -16,6 +16,9 @@ import { getRecordings, promoteRecordingToReplay, finalizeRecording } from "@/li
 import { generateAiChat, extractScriptText, type GeneratedMessage } from "@/lib/ai-chat.functions";
 import { initializeViewerBoostCheckout, verifyViewerBoost } from "@/lib/paystack.functions";
 import { useUserPlan } from "@/hooks/use-user-plan";
+import { useAuth } from "@/hooks/use-auth";
+import { useIsAdmin } from "@/hooks/use-is-admin";
+import { adminEndWebinarSession, adminDeleteWebinar } from "@/lib/admin-webinars.functions";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_app/dashboard/webinars/$id")({
@@ -657,6 +660,32 @@ function HandoutsSection({ webinarId }: { webinarId: string }) {
     }
   }
 
+  // Per-handout reveal minute, edited in place; only differing values are saved.
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [savingId, setSavingId] = useState<string | null>(null);
+
+  async function saveMinute(h: Handout) {
+    const raw = edits[h.id];
+    const minutes = Math.max(0, Math.round(Number(raw)) || 0);
+    setSavingId(h.id);
+    try {
+      const { data: updated, error } = await supabase
+        .from("webinar_handouts" as any)
+        .update({ show_at_minutes: minutes })
+        .eq("id", h.id)
+        .select("id");
+      if (error) throw error;
+      if (!updated?.length) throw new Error("Only the webinar's host can change its handouts.");
+      toast.success(minutes > 0 ? `"${h.label}" now shows at minute ${minutes}.` : `"${h.label}" is available from the start.`);
+      setEdits((e) => { const n = { ...e }; delete n[h.id]; return n; });
+      qc.invalidateQueries({ queryKey: ["handouts", webinarId] });
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setSavingId(null);
+    }
+  }
+
   async function remove(h: Handout) {
     if (!confirm(`Remove "${h.label}"?`)) return;
     try {
@@ -684,13 +713,30 @@ function HandoutsSection({ webinarId }: { webinarId: string }) {
           <p className="text-sm text-muted-foreground">No handouts yet.</p>
         ) : (
           (handouts ?? []).map((h) => (
-            <div key={h.id} className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2">
+            <div key={h.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2">
               <a href={publicUrl(h.file_path)} target="_blank" rel="noreferrer" className="flex min-w-0 items-center gap-2 text-sm text-primary hover:underline">
                 <FileText className="h-4 w-4 shrink-0" />
                 <span className="truncate">{h.label}</span>
               </a>
-              <div className="flex shrink-0 items-center gap-3">
-                <span className="text-xs text-muted-foreground">{h.show_at_minutes > 0 ? `shows at ${h.show_at_minutes}m` : "from start"}</span>
+              <div className="flex shrink-0 items-center gap-2">
+                <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  Show at min
+                  <Input
+                    type="number"
+                    min={0}
+                    aria-label={`Minute to show ${h.label}`}
+                    value={edits[h.id] ?? String(h.show_at_minutes)}
+                    onChange={(e) => setEdits((prev) => ({ ...prev, [h.id]: e.target.value }))}
+                    onKeyDown={(e) => { if (e.key === "Enter") saveMinute(h); }}
+                    className="h-8 w-16 px-2 text-sm"
+                  />
+                </label>
+                {edits[h.id] !== undefined && Number(edits[h.id]) !== h.show_at_minutes && (
+                  <Button size="sm" className="h-8" onClick={() => saveMinute(h)} disabled={savingId === h.id}>
+                    <Save className="mr-1 h-3.5 w-3.5" />
+                    {savingId === h.id ? "Saving…" : "Save"}
+                  </Button>
+                )}
                 <button onClick={() => remove(h)} className="text-muted-foreground hover:text-destructive" aria-label="Remove">
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -703,7 +749,7 @@ function HandoutsSection({ webinarId }: { webinarId: string }) {
       <input ref={fileRef} type="file" className="hidden" onChange={onPick} />
       <div className="mt-3 flex flex-wrap items-end gap-3">
         <div>
-          <Label className="text-xs">Show after (minutes)</Label>
+          <Label className="text-xs">New file shows at minute</Label>
           <Input type="number" min={0} value={showAt} onChange={(e) => setShowAt(Math.max(0, Number(e.target.value) || 0))} className="mt-1.5 w-32" />
         </div>
         <Button variant="outline" size="sm" disabled={uploading} onClick={() => fileRef.current?.click()}>
@@ -711,7 +757,7 @@ function HandoutsSection({ webinarId }: { webinarId: string }) {
           {uploading ? "Uploading…" : "Add handout"}
         </Button>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">Set the minute into the webinar when this file should appear for attendees (0 = available immediately).</p>
+      <p className="mt-2 text-xs text-muted-foreground">Set the minute before you upload, or change it on any file above and press Save. 0 = available from the start.</p>
     </div>
   );
 }
@@ -823,6 +869,10 @@ function WebinarDetail() {
   const matchRoute = useMatchRoute();
   const qc = useQueryClient();
   const { isPro } = useUserPlan();
+  const { user } = useAuth();
+  const { isAdmin } = useIsAdmin();
+  const adminEnd = useServerFn(adminEndWebinarSession);
+  const adminDelete = useServerFn(adminDeleteWebinar);
 
   const isNested =
     !!matchRoute({ to: "/dashboard/webinars/$id/live", params: { id } }) ||
@@ -883,6 +933,11 @@ function WebinarDetail() {
 
   const endSession = useMutation({
     mutationFn: async () => {
+      if (isAdmin && webinar && webinar.host_id !== user?.id) {
+        const { data: sess } = await supabase.auth.getSession();
+        await adminEnd({ data: { accessToken: sess.session?.access_token ?? "", webinarId: id } });
+        return;
+      }
       if (!nextOccurrence) return;
       const { error } = await supabase.rpc("end_occurrence" as any, { _occurrence_id: nextOccurrence.id });
       if (error) throw error;
@@ -1132,8 +1187,21 @@ function WebinarDetail() {
 
   async function handleDelete() {
     if (!confirm("Delete this webinar? This cannot be undone.")) return;
-    const { error } = await supabase.from("webinars").delete().eq("id", id);
+    if (isAdmin && webinar && webinar.host_id !== user?.id) {
+      try {
+        const { data: sess } = await supabase.auth.getSession();
+        await adminDelete({ data: { accessToken: sess.session?.access_token ?? "", webinarId: id } });
+      } catch (err) {
+        return toast.error((err as Error).message);
+      }
+      toast.success("Webinar deleted. The host has been notified.");
+      navigate({ to: "/dashboard/admin" });
+      return;
+    }
+    // .select() so a delete that RLS silently skips is reported, not "deleted".
+    const { data: gone, error } = await supabase.from("webinars").delete().eq("id", id).select("id");
     if (error) return toast.error(error.message);
+    if (!gone?.length) return toast.error("You can only delete your own webinars.");
     toast.success("Webinar deleted");
     navigate({ to: "/dashboard" });
   }
@@ -1222,7 +1290,8 @@ function WebinarDetail() {
               <Film className="mr-1 h-3.5 w-3.5" /> Copy replay link
             </Button>
           )}
-          {(webinar as any)?.is_automated && nextOccurrence?.status === "live" && (
+          {(((webinar as any)?.is_automated && nextOccurrence?.status === "live") ||
+            (isAdmin && webinar.host_id !== user?.id && webinar.status === "live")) && (
             <Button
               variant="outline"
               size="sm"

@@ -34,6 +34,29 @@ export function getSmtpConfigFromEnv() {
   return { host, port: Number(port), user, password, from };
 }
 
+// Plain-text alternative for an HTML email. HTML-only messages are a common
+// spam signal, so every message carries both parts.
+export function htmlToText(html: string): string {
+  return html
+    .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, "")
+    .replace(/<a\s[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, href, label) => {
+      const text = label.replace(/<[^>]+>/g, "").trim();
+      return text && text !== href ? `${text}: ${href}` : href;
+    })
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|h[1-6]|li|tr)>/gi, "\n\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export async function sendSmtpMail(opts: { to: string; subject: string; html: string }): Promise<{ ok: boolean; error?: string }> {
   const config = getSmtpConfigFromEnv();
   if (!config) {
@@ -41,7 +64,14 @@ export async function sendSmtpMail(opts: { to: string; subject: string; html: st
   }
   try {
     const transporter = getSmtpTransporter(config);
-    await transporter.sendMail({ from: config.from, to: opts.to, subject: opts.subject, html: opts.html });
+    await transporter.sendMail({
+      from: config.from,
+      replyTo: config.user,
+      to: opts.to,
+      subject: opts.subject,
+      html: opts.html,
+      text: htmlToText(opts.html),
+    });
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "send failed" };

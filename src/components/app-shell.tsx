@@ -1,5 +1,5 @@
 import { Link, Outlet, useNavigate, useLocation } from "@tanstack/react-router";
-import { LayoutDashboard, Plus, LogOut, Mail, ShieldCheck, CreditCard, X, Info, AlertTriangle, CheckCircle2, Bell, UserPlus, CreditCard as CreditCardIcon, Users, Megaphone } from "lucide-react";
+import { LayoutDashboard, Plus, LogOut, Mail, ShieldCheck, CreditCard, X, Info, AlertTriangle, CheckCircle2, Bell, UserPlus, CreditCard as CreditCardIcon, Users, Megaphone, LifeBuoy } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -69,6 +69,7 @@ export function AppShell() {
           <NavItem to="/dashboard/new" icon={<Plus className="h-4 w-4" />} label="New webinar" />
           <NavItem to="/dashboard/emails" icon={<Mail className="h-4 w-4" />} label="Email log" />
           <NavItem to="/dashboard/billing" icon={<CreditCard className="h-4 w-4" />} label="Billing" />
+          <NavItem to="/dashboard/contact" icon={<LifeBuoy className="h-4 w-4" />} label="Contact us" />
           {isAdmin && <NavItem to="/dashboard/admin" icon={<ShieldCheck className="h-4 w-4" />} label="Admin" />}
         </nav>
         <Button variant="ghost" className="justify-start gap-2 text-muted-foreground" onClick={signOut}>
@@ -101,6 +102,7 @@ export function AppShell() {
         <MobileNavItem to="/dashboard/new" icon={<Plus className="h-5 w-5" />} label="New" />
         <MobileNavItem to="/dashboard/emails" icon={<Mail className="h-5 w-5" />} label="Emails" />
         <MobileNavItem to="/dashboard/billing" icon={<CreditCard className="h-5 w-5" />} label="Billing" />
+        <MobileNavItem to="/dashboard/contact" icon={<LifeBuoy className="h-5 w-5" />} label="Contact" />
         {isAdmin && <MobileNavItem to="/dashboard/admin" icon={<ShieldCheck className="h-5 w-5" />} label="Admin" />}
       </nav>
     </div>

@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp, Settings, Gift, Megaphone, Trash2 } from "lucide-react";
+import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp, Settings, Gift, Megaphone, Trash2, LifeBuoy } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -664,6 +664,53 @@ function AdminPage() {
   );
 }
 
+// Admin-editable contact channels for the dashboard's Contact us page.
+// Leaving a field empty hides that channel.
+function ContactLinksSettings() {
+  const qc = useQueryClient();
+  const cfg = useAppConfig();
+  const [form, setForm] = useState({ whatsapp: "", instagram: "", tiktok: "", x: "", email: "" });
+  useEffect(() => {
+    setForm({ whatsapp: cfg.contact_whatsapp, instagram: cfg.contact_instagram, tiktok: cfg.contact_tiktok, x: cfg.contact_x, email: cfg.contact_email });
+  }, [cfg.contact_whatsapp, cfg.contact_instagram, cfg.contact_tiktok, cfg.contact_x, cfg.contact_email]);
+  const dirty = form.whatsapp !== cfg.contact_whatsapp || form.instagram !== cfg.contact_instagram || form.tiktok !== cfg.contact_tiktok || form.x !== cfg.contact_x || form.email !== cfg.contact_email;
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.rpc("update_contact_links" as any, {
+        _whatsapp: form.whatsapp, _instagram: form.instagram, _tiktok: form.tiktok, _x: form.x, _email: form.email,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => { toast.success("Contact links saved"); qc.invalidateQueries({ queryKey: ["app-config"] }); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const field = (key: keyof typeof form, label: string, placeholder: string) => (
+    <div>
+      <label htmlFor={`contact-${key}`} className="text-xs font-medium text-muted-foreground">{label}</label>
+      <Input id={`contact-${key}`} value={form[key]} placeholder={placeholder} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} className="mt-1.5" />
+    </div>
+  );
+
+  return (
+    <div className="rounded-xl border border-border bg-card p-5 shadow-card md:col-span-2">
+      <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold"><LifeBuoy className="h-4 w-4" /> Contact links</h2>
+      <p className="mb-4 text-xs text-muted-foreground">Shown to hosts on the Contact us page. Leave a field empty to hide that channel.</p>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {field("whatsapp", "WhatsApp number", "+234 801 234 5678")}
+        {field("instagram", "Instagram handle", "everconvo")}
+        {field("tiktok", "TikTok handle", "everconvo")}
+        {field("x", "X handle", "everconvo")}
+        {field("email", "Support email", "hello@everconvo.com")}
+      </div>
+      <Button className="mt-4" size="sm" onClick={() => save.mutate()} disabled={save.isPending || !dirty}>
+        {save.isPending ? "Saving…" : "Save contact links"}
+      </Button>
+    </div>
+  );
+}
+
 function AdminSettings() {
   const qc = useQueryClient();
   const cfg = useAppConfig();
@@ -753,6 +800,8 @@ function AdminSettings() {
           Save referral rules
         </Button>
       </div>
+
+      <ContactLinksSettings />
 
       {/* Broadcast banner */}
       <div className="rounded-xl border border-border bg-card p-5 shadow-card md:col-span-2">

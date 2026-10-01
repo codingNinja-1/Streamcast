@@ -20,6 +20,7 @@ import { Route as WSlugLiveRouteImport } from './routes/w.$slug.live'
 import { Route as WSlugEmbedRouteImport } from './routes/w.$slug.embed'
 import { Route as AppDashboardNewRouteImport } from './routes/_app.dashboard.new'
 import { Route as AppDashboardEmailsRouteImport } from './routes/_app.dashboard.emails'
+import { Route as AppDashboardContactRouteImport } from './routes/_app.dashboard.contact'
 import { Route as AppDashboardBillingRouteImport } from './routes/_app.dashboard.billing'
 import { Route as AppDashboardAdminRouteImport } from './routes/_app.dashboard.admin'
 import { Route as ApiPublicHooksTickRouteImport } from './routes/api/public/hooks/tick'
@@ -84,6 +85,11 @@ const AppDashboardEmailsRoute = AppDashboardEmailsRouteImport.update({
   path: '/dashboard/emails',
   getParentRoute: () => AppRoute,
 } as any)
+const AppDashboardContactRoute = AppDashboardContactRouteImport.update({
+  id: '/dashboard/contact',
+  path: '/dashboard/contact',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppDashboardBillingRoute = AppDashboardBillingRouteImport.update({
   id: '/dashboard/billing',
   path: '/dashboard/billing',
@@ -140,6 +146,7 @@ export interface FileRoutesByFullPath {
   '/w/$slug': typeof WSlugRouteWithChildren
   '/dashboard/admin': typeof AppDashboardAdminRoute
   '/dashboard/billing': typeof AppDashboardBillingRoute
+  '/dashboard/contact': typeof AppDashboardContactRoute
   '/dashboard/emails': typeof AppDashboardEmailsRoute
   '/dashboard/new': typeof AppDashboardNewRoute
   '/w/$slug/embed': typeof WSlugEmbedRoute
@@ -161,6 +168,7 @@ export interface FileRoutesByTo {
   '/w/$slug': typeof WSlugRouteWithChildren
   '/dashboard/admin': typeof AppDashboardAdminRoute
   '/dashboard/billing': typeof AppDashboardBillingRoute
+  '/dashboard/contact': typeof AppDashboardContactRoute
   '/dashboard/emails': typeof AppDashboardEmailsRoute
   '/dashboard/new': typeof AppDashboardNewRoute
   '/w/$slug/embed': typeof WSlugEmbedRoute
@@ -184,6 +192,7 @@ export interface FileRoutesById {
   '/w/$slug': typeof WSlugRouteWithChildren
   '/_app/dashboard/admin': typeof AppDashboardAdminRoute
   '/_app/dashboard/billing': typeof AppDashboardBillingRoute
+  '/_app/dashboard/contact': typeof AppDashboardContactRoute
   '/_app/dashboard/emails': typeof AppDashboardEmailsRoute
   '/_app/dashboard/new': typeof AppDashboardNewRoute
   '/w/$slug/embed': typeof WSlugEmbedRoute
@@ -207,6 +216,7 @@ export interface FileRouteTypes {
     | '/w/$slug'
     | '/dashboard/admin'
     | '/dashboard/billing'
+    | '/dashboard/contact'
     | '/dashboard/emails'
     | '/dashboard/new'
     | '/w/$slug/embed'
@@ -228,6 +238,7 @@ export interface FileRouteTypes {
     | '/w/$slug'
     | '/dashboard/admin'
     | '/dashboard/billing'
+    | '/dashboard/contact'
     | '/dashboard/emails'
     | '/dashboard/new'
     | '/w/$slug/embed'
@@ -250,6 +261,7 @@ export interface FileRouteTypes {
     | '/w/$slug'
     | '/_app/dashboard/admin'
     | '/_app/dashboard/billing'
+    | '/_app/dashboard/contact'
     | '/_app/dashboard/emails'
     | '/_app/dashboard/new'
     | '/w/$slug/embed'
@@ -356,6 +368,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDashboardEmailsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/dashboard/contact': {
+      id: '/_app/dashboard/contact'
+      path: '/dashboard/contact'
+      fullPath: '/dashboard/contact'
+      preLoaderRoute: typeof AppDashboardContactRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/dashboard/billing': {
       id: '/_app/dashboard/billing'
       path: '/dashboard/billing'
@@ -441,6 +460,7 @@ const AppDashboardWebinarsIdRouteWithChildren =
 interface AppRouteChildren {
   AppDashboardAdminRoute: typeof AppDashboardAdminRoute
   AppDashboardBillingRoute: typeof AppDashboardBillingRoute
+  AppDashboardContactRoute: typeof AppDashboardContactRoute
   AppDashboardEmailsRoute: typeof AppDashboardEmailsRoute
   AppDashboardNewRoute: typeof AppDashboardNewRoute
   AppDashboardIndexRoute: typeof AppDashboardIndexRoute
@@ -450,6 +470,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppDashboardAdminRoute: AppDashboardAdminRoute,
   AppDashboardBillingRoute: AppDashboardBillingRoute,
+  AppDashboardContactRoute: AppDashboardContactRoute,
   AppDashboardEmailsRoute: AppDashboardEmailsRoute,
   AppDashboardNewRoute: AppDashboardNewRoute,
   AppDashboardIndexRoute: AppDashboardIndexRoute,

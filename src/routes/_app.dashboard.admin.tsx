@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp, Settings, Gift, Megaphone, Trash2, LifeBuoy } from "lucide-react";
+import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp, Settings, Gift, Megaphone, Trash2, LifeBuoy, Target } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -711,6 +711,48 @@ function ContactLinksSettings() {
   );
 }
 
+// Convo's own ad pixels: PageView on the homepage and login, CompleteRegistration
+// on signup, Purchase on a Pro payment. Separate from hosts' per-webinar pixels.
+function MarketingPixelSettings() {
+  const qc = useQueryClient();
+  const cfg = useAppConfig();
+  const [meta, setMeta] = useState("");
+  const [tiktok, setTiktok] = useState("");
+  useEffect(() => { setMeta(cfg.meta_pixel_id); setTiktok(cfg.tiktok_pixel_id); }, [cfg.meta_pixel_id, cfg.tiktok_pixel_id]);
+  const dirty = meta.trim() !== cfg.meta_pixel_id || tiktok.trim().toUpperCase() !== cfg.tiktok_pixel_id;
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.rpc("update_marketing_pixels" as any, { _meta_pixel_id: meta.trim(), _tiktok_pixel_id: tiktok.trim() });
+      if (error) throw error;
+    },
+    onSuccess: () => { toast.success("Marketing pixels saved"); qc.invalidateQueries({ queryKey: ["app-config"] }); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <div className="rounded-xl border border-border bg-card p-5 shadow-card md:col-span-2">
+      <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold"><Target className="h-4 w-4" /> Marketing pixels</h2>
+      <p className="mb-4 text-xs text-muted-foreground">
+        Convo's own ad pixels, for your Instagram and TikTok ads. They track homepage visits, signups and Pro purchases. Paste only the ID. Leave empty to turn off.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor="mk-meta" className="text-xs font-medium text-muted-foreground">Meta Pixel ID</label>
+          <Input id="mk-meta" inputMode="numeric" value={meta} placeholder="e.g. 1234567890123456" onChange={(e) => setMeta(e.target.value)} className="mt-1.5" />
+        </div>
+        <div>
+          <label htmlFor="mk-tiktok" className="text-xs font-medium text-muted-foreground">TikTok Pixel ID</label>
+          <Input id="mk-tiktok" value={tiktok} placeholder="e.g. CABC123DEF456GHI789J" onChange={(e) => setTiktok(e.target.value)} className="mt-1.5" />
+        </div>
+      </div>
+      <Button className="mt-4" size="sm" onClick={() => save.mutate()} disabled={save.isPending || !dirty}>
+        {save.isPending ? "Saving…" : "Save marketing pixels"}
+      </Button>
+    </div>
+  );
+}
+
 function AdminSettings() {
   const qc = useQueryClient();
   const cfg = useAppConfig();
@@ -802,6 +844,7 @@ function AdminSettings() {
       </div>
 
       <ContactLinksSettings />
+      <MarketingPixelSettings />
 
       {/* Broadcast banner */}
       <div className="rounded-xl border border-border bg-card p-5 shadow-card md:col-span-2">

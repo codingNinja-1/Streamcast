@@ -10,6 +10,7 @@ import { MuxStage } from "@/components/mux-stage";
 import { ChatPanel } from "@/components/chat-panel";
 import { ShareButton } from "@/components/share-button";
 import { getAttendeeLiveKitToken } from "@/lib/livekit.functions";
+import { trackWebinarEvent } from "@/lib/pixels";
 import { supabase } from "@/integrations/supabase/client";
 import { useViewerCount } from "@/hooks/use-viewer-count";
 import { simulatedViewerCount, seedFromId } from "@/lib/simulated-viewers";
@@ -55,6 +56,10 @@ function JoinGateLiveStage({ url, token, title }: { url: string; token: string; 
 
 function AttendeeLive() {
   const { slug } = Route.useParams();
+  // Host's ad pixels: entering the room counts as viewing the content.
+  useEffect(() => {
+    trackWebinarEvent(slug, "ViewContent");
+  }, [slug]);
   const { t } = Route.useSearch();
   const fetchToken = useServerFn(getAttendeeLiveKitToken);
 
@@ -442,6 +447,7 @@ function AttendeeLive() {
               href={/^https?:\/\//i.test((webinar as any).pay_button_url) ? (webinar as any).pay_button_url : `https://${(webinar as any).pay_button_url}`}
               target="_blank"
               rel="noreferrer"
+              onClick={() => trackWebinarEvent(slug, "InitiateCheckout")}
               className="pointer-events-auto absolute bottom-6 left-1/2 z-20 -translate-x-1/2 inline-flex items-center gap-2 rounded-full bg-gradient-primary px-8 py-3.5 text-base font-bold text-white shadow-glow"
             >
               <CreditCard className="h-5 w-5" />

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Logo } from "@/components/brand-logo";
+import { useConvoPixel } from "@/hooks/use-convo-pixel";
 
 const search = z.object({
   mode: z.enum(["signin", "signup"]).optional(),
@@ -61,6 +62,8 @@ function LoginPage() {
     if (!loading && user) navigate({ to: redirect || "/dashboard" });
   }, [user, loading, navigate, redirect]);
 
+  const trackConvo = useConvoPixel();
+
   async function handleEmail(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -75,6 +78,7 @@ function LoginPage() {
           },
         });
         if (error) throw error;
+        trackConvo("CompleteRegistration");
         toast.success("Check your email to confirm your account.");
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });

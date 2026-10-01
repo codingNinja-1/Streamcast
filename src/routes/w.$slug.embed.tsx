@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { trackWebinarEvent } from "@/lib/pixels";
 
 type Webinar = {
   id: string;
@@ -173,6 +174,7 @@ function EmbedForm() {
       const row = Array.isArray(data) ? data[0] : data;
       if (!row?.join_token) throw new Error("Registration failed");
       setDone({ token: row.join_token });
+      trackWebinarEvent(webinar.slug, "Lead", { content_name: webinar.title });
       window.parent?.postMessage(
         { type: "webinar:registered", slug: webinar.slug, token: row.join_token },
         "*",

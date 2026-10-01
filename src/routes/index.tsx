@@ -7,6 +7,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/brand-logo";
 import { useAppConfig, formatNaira } from "@/hooks/use-app-config";
+import { useConvoPixel } from "@/hooks/use-convo-pixel";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -23,6 +24,7 @@ export const Route = createFileRoute("/")({
 const signup = { mode: "signup" } as any;
 
 function Landing() {
+  useConvoPixel();
   return (
     <div className="min-h-screen bg-hero text-foreground">
       <Header />

@@ -1,7 +1,7 @@
 import { createFileRoute, Link, Outlet, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ExternalLink, Copy, Trash2, Users, Radio, Youtube, Save, Pencil, CreditCard, Upload, CheckCircle2, Film, Code2, Sparkles, MessageSquare, Trash, FileText, X, Lock } from "lucide-react";
+import { ArrowLeft, ExternalLink, Copy, Trash2, Users, Radio, Youtube, Save, Pencil, CreditCard, Upload, CheckCircle2, Film, Code2, Sparkles, MessageSquare, Trash, FileText, X, Lock, Target } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import { useUserPlan } from "@/hooks/use-user-plan";
 import { useAuth } from "@/hooks/use-auth";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { adminEndWebinarSession, adminDeleteWebinar } from "@/lib/admin-webinars.functions";
+import { isMetaPixelId, isTikTokPixelId } from "@/lib/pixels";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_app/dashboard/webinars/$id")({
@@ -766,6 +767,99 @@ function HandoutsSection({ webinarId }: { webinarId: string }) {
   );
 }
 
+// Host's ad pixels for this webinar (Pro). Saved on the webinar row; the public
+// pages load them through get_webinar_pixels, which also checks the plan.
+function PixelsSection({ webinarId, isPro, initialMeta, initialTikTok }: { webinarId: string; isPro: boolean; initialMeta: string | null; initialTikTok: string | null }) {
+  const qc = useQueryClient();
+  const [meta, setMeta] = useState(initialMeta ?? "");
+  const [tiktok, setTiktok] = useState(initialTikTok ?? "");
+  const [saving, setSaving] = useState(false);
+  useEffect(() => { setMeta(initialMeta ?? ""); setTiktok(initialTikTok ?? ""); }, [initialMeta, initialTikTok]);
+
+  const m = meta.trim();
+  const t = tiktok.trim().toUpperCase();
+  const metaBad = m !== "" && !isMetaPixelId(m);
+  const tiktokBad = t !== "" && !isTikTokPixelId(t);
+  const dirty = m !== (initialMeta ?? "") || t !== (initialTikTok ?? "");
+
+  async function save() {
+    if (metaBad || tiktokBad) return;
+    setSaving(true);
+    try {
+      const { data, error } = await supabase
+        .from("webinars")
+        .update({ meta_pixel_id: m || null, tiktok_pixel_id: t || null } as any)
+        .eq("id", webinarId)
+        .select("id");
+      if (error) throw error;
+      if (!data?.length) throw new Error("Only the webinar's host can change its pixels.");
+      toast.success(m || t ? "Pixels saved. They're now active on this webinar's pages." : "Pixels removed.");
+      qc.invalidateQueries({ queryKey: ["webinar", webinarId] });
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mt-6 rounded-xl border border-border bg-card p-6 shadow-card">
+      <div className="mb-2 flex items-center gap-2">
+        <Target className="h-5 w-5 text-primary" />
+        <h2 className="text-lg font-semibold">Ad tracking pixels</h2>
+        {!isPro && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
+            <Sparkles className="h-3 w-3" /> PRO
+          </span>
+        )}
+      </div>
+      <p className="text-sm text-muted-foreground">
+        Running Facebook, Instagram or TikTok ads to this webinar? Add your pixel so the ad platform sees who registers.
+      </p>
+
+      {!isPro ? (
+        <div className="mt-4 rounded-lg border border-primary/30 bg-primary/5 p-3">
+          <div className="flex items-center gap-1.5 text-sm font-medium">
+            <Lock className="h-3.5 w-3.5 text-primary" /> Pro feature
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Tracking pixels require Pro.{" "}
+            <Link to="/dashboard/billing" className="text-primary underline">Upgrade</Link> to unlock.
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div>
+              <Label htmlFor="px-meta" className="text-xs">Meta Pixel ID (Facebook / Instagram)</Label>
+              <Input id="px-meta" inputMode="numeric" value={meta} onChange={(e) => setMeta(e.target.value)} placeholder="e.g. 1234567890123456" className="mt-1.5" aria-invalid={metaBad} />
+              {metaBad && <p className="mt-1 text-xs text-destructive">A Meta Pixel ID is digits only, usually 15 or 16 of them.</p>}
+            </div>
+            <div>
+              <Label htmlFor="px-tiktok" className="text-xs">TikTok Pixel ID</Label>
+              <Input id="px-tiktok" value={tiktok} onChange={(e) => setTiktok(e.target.value)} placeholder="e.g. CABC123DEF456GHI789J" className="mt-1.5" aria-invalid={tiktokBad} />
+              {tiktokBad && <p className="mt-1 text-xs text-destructive">A TikTok Pixel ID is letters and digits only, about 20 characters.</p>}
+            </div>
+          </div>
+          <Button className="mt-4" size="sm" onClick={save} disabled={saving || !dirty || metaBad || tiktokBad}>
+            <Save className="mr-1.5 h-3.5 w-3.5" /> {saving ? "Saving…" : "Save pixels"}
+          </Button>
+          <div className="mt-4 rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">
+            <div className="font-medium text-foreground">What gets tracked</div>
+            <ul className="mt-1.5 list-disc space-y-1 pl-4">
+              <li><b>PageView</b> on the registration page, embedded form, webinar room and replay</li>
+              <li><b>Lead</b> when someone registers (TikTok: CompleteRegistration)</li>
+              <li><b>ViewContent</b> when they enter the webinar room or replay</li>
+              <li><b>InitiateCheckout</b> when they click your Pay Now button</li>
+            </ul>
+            <p className="mt-2">Paste only the ID, not the whole code snippet. Leave a box empty to turn that pixel off.</p>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function EmbedSection({ slug }: { slug: string }) {
   const [copied, setCopied] = useState(false);
   // Customization — baked into the iframe URL as query params (no server state).
@@ -1369,6 +1463,7 @@ function WebinarDetail() {
 
           {/* Handouts */}
           <HandoutsSection webinarId={webinar.id} />
+          <PixelsSection webinarId={webinar.id} isPro={isPro} initialMeta={(webinar as any).meta_pixel_id ?? null} initialTikTok={(webinar as any).tiktok_pixel_id ?? null} />
 
           {/* AI Chat */}
           <AiChatSection webinarId={webinar.id} title={webinar.title} durationMin={webinar.duration_min} muxAssetId={(webinar as any).mux_asset_id ?? null} initialCountry={(webinar as any).chat_country ?? null} initialTranscript={(webinar as any).transcript_cues ?? null} />

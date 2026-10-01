@@ -17,6 +17,7 @@ import {
 } from "@/lib/paystack.functions";
 import { toast } from "sonner";
 import { Gift, Copy } from "lucide-react";
+import { useConvoPixel } from "@/hooks/use-convo-pixel";
 
 // Paystack appends ?reference=…&trxref=… to the callback URL.
 const search = z.object({
@@ -72,6 +73,14 @@ function BillingPage() {
     checkout === "transfer" && reference ? "checking" : null,
   );
   const verifiedRef = useRef(false);
+  // Convo's marketing pixel: report a Pro purchase once per successful return.
+  const trackConvo = useConvoPixel();
+  const purchaseTracked = useRef(false);
+  const trackPurchase = (annual: boolean) => {
+    if (purchaseTracked.current) return;
+    purchaseTracked.current = true;
+    trackConvo("Purchase", { value: config.pro_price_naira * (annual ? 10 : 1), currency: "NGN" });
+  };
 
   const { data: sub, refetch } = useQuery({
     queryKey: ["subscription", user?.id],
@@ -101,6 +110,7 @@ function BillingPage() {
   useEffect(() => {
     if (checkout === "success" && sub?.status === "active") {
       toast.success("You're on Pro!");
+      trackPurchase(false);
       setPollCount(0);
       queryClient.invalidateQueries({ queryKey: ["user-plan"] });
     }
@@ -117,6 +127,7 @@ function BillingPage() {
         if (res.active) {
           setTransferState("done");
           toast.success("Payment received. You're on Pro!");
+          trackPurchase(false);
           await refetch();
           queryClient.invalidateQueries({ queryKey: ["user-plan"] });
           navigate({ to: "/dashboard/billing", search: {}, replace: true });

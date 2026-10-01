@@ -14,6 +14,8 @@ export type AppConfig = {
   contact_tiktok: string;
   contact_x: string;
   contact_email: string;
+  meta_pixel_id: string;
+  tiktok_pixel_id: string;
 };
 
 export const APP_CONFIG_DEFAULTS: AppConfig = {
@@ -29,6 +31,8 @@ export const APP_CONFIG_DEFAULTS: AppConfig = {
   contact_tiktok: "everconvo",
   contact_x: "everconvo",
   contact_email: "hello@everconvo.com",
+  meta_pixel_id: "",
+  tiktok_pixel_id: "",
 };
 
 // App-wide config (Pro price, referral program settings). World-readable table,
@@ -39,7 +43,7 @@ export function useAppConfig(): AppConfig & { isLoading: boolean } {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("app_config" as any)
-        .select("pro_price_naira,referral_enabled,referral_threshold,referral_reward_period,banner_enabled,banner_message,banner_variant,contact_whatsapp,contact_instagram,contact_tiktok,contact_x,contact_email")
+        .select("pro_price_naira,referral_enabled,referral_threshold,referral_reward_period,banner_enabled,banner_message,banner_variant,contact_whatsapp,contact_instagram,contact_tiktok,contact_x,contact_email,meta_pixel_id,tiktok_pixel_id")
         .eq("id", true)
         .maybeSingle();
       if (error) throw error;

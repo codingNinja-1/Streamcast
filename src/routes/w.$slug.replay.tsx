@@ -1,13 +1,14 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Video, Lock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { ReplayStage } from "@/components/replay-stage";
 import { ChatPanel } from "@/components/chat-panel";
 import { Button } from "@/components/ui/button";
 import { parseYouTubeId } from "@/lib/youtube";
+import { trackWebinarEvent } from "@/lib/pixels";
 
 const Search = z.object({ t: z.string().optional() });
 
@@ -68,6 +69,10 @@ function ReplayPage() {
   const { slug } = Route.useParams();
   const { t } = Route.useSearch();
   const [videoTime, setVideoTime] = useState(0);
+  // Host's ad pixels: opening the replay counts as viewing the content.
+  useEffect(() => {
+    trackWebinarEvent(slug, "ViewContent");
+  }, [slug]);
 
   const { data: tokenValid, isLoading: checkingToken } = useQuery({
     queryKey: ["replay-token", webinar.id, t],

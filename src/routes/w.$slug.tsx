@@ -1,4 +1,4 @@
-import { createFileRoute, notFound, Link, Outlet, useMatchRoute } from "@tanstack/react-router";
+import { createFileRoute, notFound, Link, Outlet, useMatchRoute, useLocation } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { Calendar, Clock, Video, Check, Repeat } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
+import { trackWebinarEvent } from "@/lib/pixels";
 import { formatScheduled } from "@/components/webinar-status";
 
 type Webinar = {
@@ -59,6 +60,12 @@ export const Route = createFileRoute("/w/$slug")({
 function PublicRegistration() {
   const { slug } = Route.useParams();
   const matchRoute = useMatchRoute();
+  // The host's ad pixels (Pro) get a PageView on every page of this webinar:
+  // registration, embed, live room and replay all render through this shell.
+  const pathname = useLocation({ select: (l) => l.pathname });
+  useEffect(() => {
+    trackWebinarEvent(slug, "PageView");
+  }, [slug, pathname]);
   if (matchRoute({ to: "/w/$slug/live", params: { slug } })) return <Outlet />;
   if (matchRoute({ to: "/w/$slug/embed", params: { slug } })) return <Outlet />;
   if (matchRoute({ to: "/w/$slug/replay", params: { slug } })) return <Outlet />;
@@ -129,6 +136,7 @@ function RegistrationForm() {
       const row = Array.isArray(data) ? data[0] : data;
       if (!row?.join_token) throw new Error("Registration failed");
       setDone({ token: row.join_token });
+      trackWebinarEvent(webinar.slug, "Lead", { content_name: webinar.title });
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Could not register");
     } finally {

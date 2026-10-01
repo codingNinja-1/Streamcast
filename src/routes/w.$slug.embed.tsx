@@ -18,16 +18,21 @@ type Occurrence = { id: string; starts_at: string };
 
 // Customization comes from the iframe URL's query string, so hosts can style the
 // embed to match their sales page without any stored config.
-// Query params drive the styling. The router coerces bare values (e.g. `1` →
-// number), so coerce back to strings and .catch() any surprise to undefined so
-// a stray param can never 500 the embed.
+// Query params drive the styling. The router parses bare values (e.g. `1` →
+// number). Keep whatever type it parsed rather than coercing to string: a
+// coerced value serialises differently (`phone="1"`), which makes the router
+// redirect to the rewritten URL and costs every embed load a second request.
+// Values are stringified where they're used; .catch() keeps a stray param
+// from ever 500-ing the embed.
+const loose = z.union([z.string(), z.number(), z.boolean()]).optional().catch(undefined);
 const search = z.object({
-  accent: z.coerce.string().optional().catch(undefined),   // hex, with or without leading #
+  accent: loose,   // hex, with or without leading #
   theme: z.enum(["light", "dark"]).optional().catch(undefined),
-  btn: z.coerce.string().max(40).optional().catch(undefined),
-  headline: z.coerce.string().max(120).optional().catch(undefined),
-  phone: z.coerce.string().optional().catch(undefined),    // "1" shows a phone field
+  btn: loose,
+  headline: loose,
+  phone: loose,    // 1 shows a phone field
 });
+const str = (v: string | number | boolean | undefined, max = 200) => (v === undefined ? undefined : String(v).slice(0, max));
 
 export const Route = createFileRoute("/w/$slug/embed")({
   validateSearch: search,
@@ -40,8 +45,29 @@ export const Route = createFileRoute("/w/$slug/embed")({
       .maybeSingle();
     if (error) throw error;
     if (!data) throw notFound();
-    return { webinar: data as Webinar };
+    const webinar = data as Webinar;
+    // Load the upcoming sessions here too, so the server-rendered form already
+    // has its session picker instead of filling it in after a second request.
+    let occurrences: Occurrence[] = [];
+    if (webinar.is_automated) {
+      const { data: occ } = await supabase
+        .from("webinar_occurrences")
+        .select("id,starts_at")
+        .eq("webinar_id", webinar.id)
+        .gt("starts_at", new Date().toISOString())
+        .order("starts_at", { ascending: true })
+        .limit(20);
+      occurrences = (occ as Occurrence[]) ?? [];
+    }
+    return { webinar, occurrences };
   },
+  // The form is the same for every visitor, so let the CDN serve it from the
+  // edge: fresh for a minute, then served stale while it revalidates. The
+  // client re-fetches sessions on load, so a cached copy never shows old times
+  // for long.
+  headers: () => ({
+    "Cache-Control": "public, max-age=0, s-maxage=60, stale-while-revalidate=86400",
+  }),
   component: EmbedForm,
   errorComponent: () => (
     <div className="grid min-h-screen place-items-center text-sm text-muted-foreground">Webinar not found.</div>
@@ -58,8 +84,13 @@ function sanitizeHex(v: string | undefined, fallback: string): string {
 }
 
 function EmbedForm() {
-  const { webinar } = Route.useLoaderData();
-  const { accent, theme = "light", btn, headline, phone } = Route.useSearch();
+  const { webinar, occurrences: initialOccurrences } = Route.useLoaderData();
+  const raw = Route.useSearch();
+  const theme = raw.theme ?? "light";
+  const accent = str(raw.accent, 7);
+  const btn = str(raw.btn, 40);
+  const headline = str(raw.headline, 120);
+  const phone = str(raw.phone, 5);
 
   const p = theme === "dark"
     ? { bg: "#141d33", text: "#f1f5f9", muted: "#94a3b8", border: "#2b3958", inputBg: "#0f1729", inputBorder: "#334155", box: "#0f1729" }
@@ -73,8 +104,8 @@ function EmbedForm() {
   const [phoneNum, setPhoneNum] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ token: string } | null>(null);
-  const [occurrences, setOccurrences] = useState<Occurrence[]>([]);
-  const [selectedOcc, setSelectedOcc] = useState<string | null>(null);
+  const [occurrences, setOccurrences] = useState<Occurrence[]>(initialOccurrences);
+  const [selectedOcc, setSelectedOcc] = useState<string | null>(initialOccurrences[0]?.id ?? null);
 
   useEffect(() => {
     if (!webinar.is_automated) return;
@@ -88,14 +119,17 @@ function EmbedForm() {
         .limit(20);
       const list = (data as Occurrence[]) ?? [];
       setOccurrences(list);
-      if (list.length > 0) setSelectedOcc(list[0].id);
+      // Keep the visitor's choice if it's still upcoming; otherwise pick the next one.
+      setSelectedOcc((cur) => (cur && list.some((o) => o.id === cur) ? cur : list[0]?.id ?? null));
     })();
   }, [webinar.id, webinar.is_automated]);
 
+  // The server can't know the visitor's locale or time zone, so the first
+  // render uses a fixed format; once mounted, times switch to the visitor's own.
   function fmt(iso: string) {
-    return new Intl.DateTimeFormat(undefined, {
+    return new Intl.DateTimeFormat(mounted ? undefined : "en-GB", {
       weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
-      timeZone: webinar.timezone || undefined,
+      timeZone: webinar.timezone || (mounted ? undefined : "UTC"),
     }).format(new Date(iso));
   }
 
@@ -107,12 +141,16 @@ function EmbedForm() {
     return new Date(webinar.scheduled_at).getTime();
   }, [webinar, occurrences, selectedOcc]);
 
-  const [now, setNow] = useState(Date.now());
+  // null until mounted: the countdown depends on the visitor's clock, so it is
+  // only rendered in the browser (a cached server copy would show a stale time).
+  const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
+    setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
-  const diff = Math.max(0, targetTime - now);
+  const mounted = now !== null;
+  const diff = mounted ? Math.max(0, targetTime - now) : 0;
   const days = Math.floor(diff / 86400000);
   const hours = Math.floor((diff % 86400000) / 3600000);
   const mins = Math.floor((diff % 3600000) / 60000);
@@ -195,7 +233,7 @@ function EmbedForm() {
                   <p style={{ fontSize: 12, color: p.muted }}>No upcoming sessions yet.</p>
                 ) : (
                   <select style={inputStyle} value={selectedOcc ?? ""} onChange={(e) => setSelectedOcc(e.target.value)}>
-                    {occurrences.map((o) => <option key={o.id} value={o.id}>{fmt(o.starts_at)}</option>)}
+                    {occurrences.map((o) => <option key={o.id} value={o.id} suppressHydrationWarning>{fmt(o.starts_at)}</option>)}
                   </select>
                 )}
               </div>
@@ -222,7 +260,7 @@ function EmbedForm() {
         )}
 
         <p style={{ marginTop: 12, textAlign: "center", fontSize: 10, color: p.muted }}>
-          Powered by <a href={window.location.origin} target="_blank" rel="noreferrer" style={{ color: p.muted }}>Convo</a>
+          Powered by <a href="/" target="_blank" rel="noreferrer" style={{ color: p.muted }}>Convo</a>
         </p>
       </div>
     </div>

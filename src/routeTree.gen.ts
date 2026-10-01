@@ -9,31 +9,35 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as ResetPasswordRouteImport } from './routes/reset-password'
-import { Route as LoginRouteImport } from './routes/login'
-import { Route as AppRouteImport } from './routes/_app'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AppRouteImport } from './routes/_app'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as WSlugRouteImport } from './routes/w.$slug'
 import { Route as AppDashboardIndexRouteImport } from './routes/_app.dashboard.index'
-import { Route as WSlugReplayRouteImport } from './routes/w.$slug.replay'
-import { Route as WSlugLiveRouteImport } from './routes/w.$slug.live'
-import { Route as WSlugEmbedRouteImport } from './routes/w.$slug.embed'
-import { Route as AppDashboardNewRouteImport } from './routes/_app.dashboard.new'
-import { Route as AppDashboardEmailsRouteImport } from './routes/_app.dashboard.emails'
-import { Route as AppDashboardContactRouteImport } from './routes/_app.dashboard.contact'
-import { Route as AppDashboardBillingRouteImport } from './routes/_app.dashboard.billing'
 import { Route as AppDashboardAdminRouteImport } from './routes/_app.dashboard.admin'
-import { Route as ApiPublicHooksTickRouteImport } from './routes/api/public/hooks/tick'
-import { Route as ApiPublicHooksSchedulerRouteImport } from './routes/api/public/hooks/scheduler'
-import { Route as ApiPublicHooksPaystackRouteImport } from './routes/api/public/hooks/paystack'
-import { Route as ApiPublicHooksEmailDispatcherRouteImport } from './routes/api/public/hooks/email-dispatcher'
+import { Route as AppDashboardBillingRouteImport } from './routes/_app.dashboard.billing'
+import { Route as AppDashboardContactRouteImport } from './routes/_app.dashboard.contact'
+import { Route as AppDashboardEmailsRouteImport } from './routes/_app.dashboard.emails'
+import { Route as AppDashboardNewRouteImport } from './routes/_app.dashboard.new'
+import { Route as WSlugEmbedRouteImport } from './routes/w.$slug.embed'
+import { Route as WSlugLiveRouteImport } from './routes/w.$slug.live'
+import { Route as WSlugReplayRouteImport } from './routes/w.$slug.replay'
 import { Route as AppDashboardWebinarsIdRouteImport } from './routes/_app.dashboard.webinars.$id'
-import { Route as AppDashboardWebinarsIdLiveRouteImport } from './routes/_app.dashboard.webinars.$id.live'
+import { Route as ApiPublicHooksEmailDispatcherRouteImport } from './routes/api/public/hooks/email-dispatcher'
+import { Route as ApiPublicHooksPaystackRouteImport } from './routes/api/public/hooks/paystack'
+import { Route as ApiPublicHooksSchedulerRouteImport } from './routes/api/public/hooks/scheduler'
+import { Route as ApiPublicHooksTickRouteImport } from './routes/api/public/hooks/tick'
 import { Route as AppDashboardWebinarsIdEditRouteImport } from './routes/_app.dashboard.webinars.$id.edit'
+import { Route as AppDashboardWebinarsIdLiveRouteImport } from './routes/_app.dashboard.webinars.$id.live'
 
-const ResetPasswordRoute = ResetPasswordRouteImport.update({
-  id: '/reset-password',
-  path: '/reset-password',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppRoute = AppRouteImport.update({
+  id: '/_app',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -41,13 +45,9 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AppRoute = AppRouteImport.update({
-  id: '/_app',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WSlugRoute = WSlugRouteImport.update({
@@ -60,34 +60,9 @@ const AppDashboardIndexRoute = AppDashboardIndexRouteImport.update({
   path: '/dashboard/',
   getParentRoute: () => AppRoute,
 } as any)
-const WSlugReplayRoute = WSlugReplayRouteImport.update({
-  id: '/replay',
-  path: '/replay',
-  getParentRoute: () => WSlugRoute,
-} as any)
-const WSlugLiveRoute = WSlugLiveRouteImport.update({
-  id: '/live',
-  path: '/live',
-  getParentRoute: () => WSlugRoute,
-} as any)
-const WSlugEmbedRoute = WSlugEmbedRouteImport.update({
-  id: '/embed',
-  path: '/embed',
-  getParentRoute: () => WSlugRoute,
-} as any)
-const AppDashboardNewRoute = AppDashboardNewRouteImport.update({
-  id: '/dashboard/new',
-  path: '/dashboard/new',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppDashboardEmailsRoute = AppDashboardEmailsRouteImport.update({
-  id: '/dashboard/emails',
-  path: '/dashboard/emails',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppDashboardContactRoute = AppDashboardContactRouteImport.update({
-  id: '/dashboard/contact',
-  path: '/dashboard/contact',
+const AppDashboardAdminRoute = AppDashboardAdminRouteImport.update({
+  id: '/dashboard/admin',
+  path: '/dashboard/admin',
   getParentRoute: () => AppRoute,
 } as any)
 const AppDashboardBillingRoute = AppDashboardBillingRouteImport.update({
@@ -95,25 +70,40 @@ const AppDashboardBillingRoute = AppDashboardBillingRouteImport.update({
   path: '/dashboard/billing',
   getParentRoute: () => AppRoute,
 } as any)
-const AppDashboardAdminRoute = AppDashboardAdminRouteImport.update({
-  id: '/dashboard/admin',
-  path: '/dashboard/admin',
+const AppDashboardContactRoute = AppDashboardContactRouteImport.update({
+  id: '/dashboard/contact',
+  path: '/dashboard/contact',
   getParentRoute: () => AppRoute,
 } as any)
-const ApiPublicHooksTickRoute = ApiPublicHooksTickRouteImport.update({
-  id: '/api/public/hooks/tick',
-  path: '/api/public/hooks/tick',
-  getParentRoute: () => rootRouteImport,
+const AppDashboardEmailsRoute = AppDashboardEmailsRouteImport.update({
+  id: '/dashboard/emails',
+  path: '/dashboard/emails',
+  getParentRoute: () => AppRoute,
 } as any)
-const ApiPublicHooksSchedulerRoute = ApiPublicHooksSchedulerRouteImport.update({
-  id: '/api/public/hooks/scheduler',
-  path: '/api/public/hooks/scheduler',
-  getParentRoute: () => rootRouteImport,
+const AppDashboardNewRoute = AppDashboardNewRouteImport.update({
+  id: '/dashboard/new',
+  path: '/dashboard/new',
+  getParentRoute: () => AppRoute,
 } as any)
-const ApiPublicHooksPaystackRoute = ApiPublicHooksPaystackRouteImport.update({
-  id: '/api/public/hooks/paystack',
-  path: '/api/public/hooks/paystack',
-  getParentRoute: () => rootRouteImport,
+const WSlugEmbedRoute = WSlugEmbedRouteImport.update({
+  id: '/embed',
+  path: '/embed',
+  getParentRoute: () => WSlugRoute,
+} as any)
+const WSlugLiveRoute = WSlugLiveRouteImport.update({
+  id: '/live',
+  path: '/live',
+  getParentRoute: () => WSlugRoute,
+} as any)
+const WSlugReplayRoute = WSlugReplayRouteImport.update({
+  id: '/replay',
+  path: '/replay',
+  getParentRoute: () => WSlugRoute,
+} as any)
+const AppDashboardWebinarsIdRoute = AppDashboardWebinarsIdRouteImport.update({
+  id: '/dashboard/webinars/$id',
+  path: '/dashboard/webinars/$id',
+  getParentRoute: () => AppRoute,
 } as any)
 const ApiPublicHooksEmailDispatcherRoute =
   ApiPublicHooksEmailDispatcherRouteImport.update({
@@ -121,21 +111,31 @@ const ApiPublicHooksEmailDispatcherRoute =
     path: '/api/public/hooks/email-dispatcher',
     getParentRoute: () => rootRouteImport,
   } as any)
-const AppDashboardWebinarsIdRoute = AppDashboardWebinarsIdRouteImport.update({
-  id: '/dashboard/webinars/$id',
-  path: '/dashboard/webinars/$id',
-  getParentRoute: () => AppRoute,
+const ApiPublicHooksPaystackRoute = ApiPublicHooksPaystackRouteImport.update({
+  id: '/api/public/hooks/paystack',
+  path: '/api/public/hooks/paystack',
+  getParentRoute: () => rootRouteImport,
 } as any)
-const AppDashboardWebinarsIdLiveRoute =
-  AppDashboardWebinarsIdLiveRouteImport.update({
-    id: '/live',
-    path: '/live',
-    getParentRoute: () => AppDashboardWebinarsIdRoute,
-  } as any)
+const ApiPublicHooksSchedulerRoute = ApiPublicHooksSchedulerRouteImport.update({
+  id: '/api/public/hooks/scheduler',
+  path: '/api/public/hooks/scheduler',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicHooksTickRoute = ApiPublicHooksTickRouteImport.update({
+  id: '/api/public/hooks/tick',
+  path: '/api/public/hooks/tick',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppDashboardWebinarsIdEditRoute =
   AppDashboardWebinarsIdEditRouteImport.update({
     id: '/edit',
     path: '/edit',
+    getParentRoute: () => AppDashboardWebinarsIdRoute,
+  } as any)
+const AppDashboardWebinarsIdLiveRoute =
+  AppDashboardWebinarsIdLiveRouteImport.update({
+    id: '/live',
+    path: '/live',
     getParentRoute: () => AppDashboardWebinarsIdRoute,
   } as any)
 
@@ -291,18 +291,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/reset-password': {
-      id: '/reset-password'
-      path: '/reset-password'
-      fullPath: '/reset-password'
-      preLoaderRoute: typeof ResetPasswordRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/login': {
-      id: '/login'
-      path: '/login'
-      fullPath: '/login'
-      preLoaderRoute: typeof LoginRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app': {
@@ -312,11 +305,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/w/$slug': {
@@ -333,46 +333,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDashboardIndexRouteImport
       parentRoute: typeof AppRoute
     }
-    '/w/$slug/replay': {
-      id: '/w/$slug/replay'
-      path: '/replay'
-      fullPath: '/w/$slug/replay'
-      preLoaderRoute: typeof WSlugReplayRouteImport
-      parentRoute: typeof WSlugRoute
-    }
-    '/w/$slug/live': {
-      id: '/w/$slug/live'
-      path: '/live'
-      fullPath: '/w/$slug/live'
-      preLoaderRoute: typeof WSlugLiveRouteImport
-      parentRoute: typeof WSlugRoute
-    }
-    '/w/$slug/embed': {
-      id: '/w/$slug/embed'
-      path: '/embed'
-      fullPath: '/w/$slug/embed'
-      preLoaderRoute: typeof WSlugEmbedRouteImport
-      parentRoute: typeof WSlugRoute
-    }
-    '/_app/dashboard/new': {
-      id: '/_app/dashboard/new'
-      path: '/dashboard/new'
-      fullPath: '/dashboard/new'
-      preLoaderRoute: typeof AppDashboardNewRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/dashboard/emails': {
-      id: '/_app/dashboard/emails'
-      path: '/dashboard/emails'
-      fullPath: '/dashboard/emails'
-      preLoaderRoute: typeof AppDashboardEmailsRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/dashboard/contact': {
-      id: '/_app/dashboard/contact'
-      path: '/dashboard/contact'
-      fullPath: '/dashboard/contact'
-      preLoaderRoute: typeof AppDashboardContactRouteImport
+    '/_app/dashboard/admin': {
+      id: '/_app/dashboard/admin'
+      path: '/dashboard/admin'
+      fullPath: '/dashboard/admin'
+      preLoaderRoute: typeof AppDashboardAdminRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/dashboard/billing': {
@@ -382,25 +347,60 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDashboardBillingRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/dashboard/admin': {
-      id: '/_app/dashboard/admin'
-      path: '/dashboard/admin'
-      fullPath: '/dashboard/admin'
-      preLoaderRoute: typeof AppDashboardAdminRouteImport
+    '/_app/dashboard/contact': {
+      id: '/_app/dashboard/contact'
+      path: '/dashboard/contact'
+      fullPath: '/dashboard/contact'
+      preLoaderRoute: typeof AppDashboardContactRouteImport
       parentRoute: typeof AppRoute
     }
-    '/api/public/hooks/tick': {
-      id: '/api/public/hooks/tick'
-      path: '/api/public/hooks/tick'
-      fullPath: '/api/public/hooks/tick'
-      preLoaderRoute: typeof ApiPublicHooksTickRouteImport
-      parentRoute: typeof rootRouteImport
+    '/_app/dashboard/emails': {
+      id: '/_app/dashboard/emails'
+      path: '/dashboard/emails'
+      fullPath: '/dashboard/emails'
+      preLoaderRoute: typeof AppDashboardEmailsRouteImport
+      parentRoute: typeof AppRoute
     }
-    '/api/public/hooks/scheduler': {
-      id: '/api/public/hooks/scheduler'
-      path: '/api/public/hooks/scheduler'
-      fullPath: '/api/public/hooks/scheduler'
-      preLoaderRoute: typeof ApiPublicHooksSchedulerRouteImport
+    '/_app/dashboard/new': {
+      id: '/_app/dashboard/new'
+      path: '/dashboard/new'
+      fullPath: '/dashboard/new'
+      preLoaderRoute: typeof AppDashboardNewRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/w/$slug/embed': {
+      id: '/w/$slug/embed'
+      path: '/embed'
+      fullPath: '/w/$slug/embed'
+      preLoaderRoute: typeof WSlugEmbedRouteImport
+      parentRoute: typeof WSlugRoute
+    }
+    '/w/$slug/live': {
+      id: '/w/$slug/live'
+      path: '/live'
+      fullPath: '/w/$slug/live'
+      preLoaderRoute: typeof WSlugLiveRouteImport
+      parentRoute: typeof WSlugRoute
+    }
+    '/w/$slug/replay': {
+      id: '/w/$slug/replay'
+      path: '/replay'
+      fullPath: '/w/$slug/replay'
+      preLoaderRoute: typeof WSlugReplayRouteImport
+      parentRoute: typeof WSlugRoute
+    }
+    '/_app/dashboard/webinars/$id': {
+      id: '/_app/dashboard/webinars/$id'
+      path: '/dashboard/webinars/$id'
+      fullPath: '/dashboard/webinars/$id'
+      preLoaderRoute: typeof AppDashboardWebinarsIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/api/public/hooks/email-dispatcher': {
+      id: '/api/public/hooks/email-dispatcher'
+      path: '/api/public/hooks/email-dispatcher'
+      fullPath: '/api/public/hooks/email-dispatcher'
+      preLoaderRoute: typeof ApiPublicHooksEmailDispatcherRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/hooks/paystack': {
@@ -410,32 +410,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksPaystackRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/hooks/email-dispatcher': {
-      id: '/api/public/hooks/email-dispatcher'
-      path: '/api/public/hooks/email-dispatcher'
-      fullPath: '/api/public/hooks/email-dispatcher'
-      preLoaderRoute: typeof ApiPublicHooksEmailDispatcherRouteImport
+    '/api/public/hooks/scheduler': {
+      id: '/api/public/hooks/scheduler'
+      path: '/api/public/hooks/scheduler'
+      fullPath: '/api/public/hooks/scheduler'
+      preLoaderRoute: typeof ApiPublicHooksSchedulerRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app/dashboard/webinars/$id': {
-      id: '/_app/dashboard/webinars/$id'
-      path: '/dashboard/webinars/$id'
-      fullPath: '/dashboard/webinars/$id'
-      preLoaderRoute: typeof AppDashboardWebinarsIdRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/dashboard/webinars/$id/live': {
-      id: '/_app/dashboard/webinars/$id/live'
-      path: '/live'
-      fullPath: '/dashboard/webinars/$id/live'
-      preLoaderRoute: typeof AppDashboardWebinarsIdLiveRouteImport
-      parentRoute: typeof AppDashboardWebinarsIdRoute
+    '/api/public/hooks/tick': {
+      id: '/api/public/hooks/tick'
+      path: '/api/public/hooks/tick'
+      fullPath: '/api/public/hooks/tick'
+      preLoaderRoute: typeof ApiPublicHooksTickRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_app/dashboard/webinars/$id/edit': {
       id: '/_app/dashboard/webinars/$id/edit'
       path: '/edit'
       fullPath: '/dashboard/webinars/$id/edit'
       preLoaderRoute: typeof AppDashboardWebinarsIdEditRouteImport
+      parentRoute: typeof AppDashboardWebinarsIdRoute
+    }
+    '/_app/dashboard/webinars/$id/live': {
+      id: '/_app/dashboard/webinars/$id/live'
+      path: '/live'
+      fullPath: '/dashboard/webinars/$id/live'
+      preLoaderRoute: typeof AppDashboardWebinarsIdLiveRouteImport
       parentRoute: typeof AppDashboardWebinarsIdRoute
     }
   }

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { trackWebinarEvent } from "@/lib/pixels";
+import { captureSource, saveSource } from "@/lib/traffic-source";
 import { formatScheduled } from "@/components/webinar-status";
 
 type Webinar = {
@@ -64,6 +65,7 @@ function PublicRegistration() {
   // registration, embed, live room and replay all render through this shell.
   const pathname = useLocation({ select: (l) => l.pathname });
   useEffect(() => {
+    captureSource(slug); // remember how they arrived, before they navigate anywhere
     trackWebinarEvent(slug, "PageView");
   }, [slug, pathname]);
   if (matchRoute({ to: "/w/$slug/live", params: { slug } })) return <Outlet />;
@@ -136,6 +138,7 @@ function RegistrationForm() {
       const row = Array.isArray(data) ? data[0] : data;
       if (!row?.join_token) throw new Error("Registration failed");
       setDone({ token: row.join_token });
+      void saveSource(webinar.slug, row.join_token);
       trackWebinarEvent(webinar.slug, "Lead", { content_name: webinar.title });
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Could not register");

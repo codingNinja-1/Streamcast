@@ -1,7 +1,7 @@
 import { createFileRoute, Link, Outlet, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ExternalLink, Copy, Trash2, Users, Radio, Youtube, Save, Pencil, CreditCard, Upload, CheckCircle2, Film, Code2, Sparkles, MessageSquare, Trash, FileText, X, Lock, Target } from "lucide-react";
+import { ArrowLeft, ExternalLink, Copy, Trash2, Users, Radio, Youtube, Save, Pencil, CreditCard, Upload, CheckCircle2, Film, Code2, Sparkles, MessageSquare, Trash, FileText, X, Lock, Target, BarChart3 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { adminEndWebinarSession, adminDeleteWebinar } from "@/lib/admin-webinars.functions";
 import { isMetaPixelId, isTikTokPixelId } from "@/lib/pixels";
+import { taggedLink } from "@/lib/traffic-source";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_app/dashboard/webinars/$id")({
@@ -814,7 +815,14 @@ function PixelsSection({ webinarId, isPro, initialMeta, initialTikTok }: { webin
         )}
       </div>
       <p className="text-sm text-muted-foreground">
-        Running Facebook, Instagram or TikTok ads to this webinar? Add your pixel so the ad platform sees who registers.
+        Running Facebook, Instagram or TikTok ads to this webinar? Add your pixel so the ad platform sees who registers.{" "}
+        <a href="/guides/ad-tracking-pixels.pdf" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+          How to set this up <ExternalLink className="h-3 w-3" />
+        </a>
+        {" · "}
+        <a href="https://youtu.be/nbK9Zh50ifg" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+          Watch the 2-minute video <Youtube className="h-3 w-3" />
+        </a>
       </p>
 
       {!isPro ? (
@@ -856,6 +864,98 @@ function PixelsSection({ webinarId, isPro, initialMeta, initialTikTok }: { webin
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+type RegRow = { source?: string | null; utm_campaign?: string | null };
+
+// Where registrations came from, plus a builder for tagged links so hosts can
+// tell their ad, bio and WhatsApp links apart.
+const LINK_PLACES = [
+  { label: "Facebook ad", source: "facebook", medium: "paid" },
+  { label: "Instagram ad", source: "instagram", medium: "paid" },
+  { label: "Instagram bio", source: "instagram", medium: "bio" },
+  { label: "WhatsApp status", source: "whatsapp", medium: "status" },
+  { label: "WhatsApp group", source: "whatsapp", medium: "group" },
+  { label: "TikTok", source: "tiktok", medium: "social" },
+  { label: "Email", source: "email", medium: "email" },
+];
+function SourcesSection({ registrations, publicUrl }: { registrations: RegRow[]; publicUrl: string }) {
+  const [place, setPlace] = useState(0);
+  const [campaign, setCampaign] = useState("");
+  const tracked = registrations.filter((r) => r.source);
+  const untracked = registrations.length - tracked.length;
+
+  // source -> total, with a per-campaign breakdown underneath
+  const groups = new Map<string, { total: number; campaigns: Map<string, number> }>();
+  for (const r of tracked) {
+    const g = groups.get(r.source!) ?? { total: 0, campaigns: new Map<string, number>() };
+    g.total++;
+    if (r.utm_campaign) g.campaigns.set(r.utm_campaign, (g.campaigns.get(r.utm_campaign) ?? 0) + 1);
+    groups.set(r.source!, g);
+  }
+  const rows = [...groups.entries()].sort((a, b) => b[1].total - a[1].total);
+  const max = rows[0]?.[1].total ?? 1;
+  const link = taggedLink(publicUrl, LINK_PLACES[place].source, LINK_PLACES[place].medium, campaign);
+
+  return (
+    <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+      <div className="mb-1 flex items-center gap-2">
+        <BarChart3 className="h-4 w-4 text-primary" />
+        <h2 className="text-base font-semibold">Where registrations came from</h2>
+      </div>
+      <p className="mb-4 text-xs text-muted-foreground">Share a tracked link in each place, and every registration is labelled with where it came from.</p>
+
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {registrations.length === 0 ? "No registrations yet." : "No sources recorded yet. Registrations from before this feature aren't labelled."}
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {rows.map(([name, g]) => (
+            <div key={name}>
+              <div className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="font-medium">{name}</span>
+                <span className="tabular-nums text-muted-foreground">{g.total} · {Math.round((g.total / tracked.length) * 100)}%</span>
+              </div>
+              <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
+                <div className="h-full rounded-full bg-gradient-primary" style={{ width: `${Math.max(4, (g.total / max) * 100)}%` }} />
+              </div>
+              {g.campaigns.size > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {[...g.campaigns.entries()].sort((a, b) => b[1] - a[1]).map(([c, n]) => (
+                    <span key={c} className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">{c}: {n}</span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+          {untracked > 0 && <p className="text-xs text-muted-foreground">{untracked} earlier registration{untracked === 1 ? "" : "s"} not labelled.</p>}
+        </div>
+      )}
+
+      <div className="mt-5 rounded-lg border border-border bg-muted/30 p-4">
+        <div className="text-sm font-medium">Create a tracked link</div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="src-place" className="text-xs">Where will you share it?</Label>
+            <select id="src-place" value={place} onChange={(e) => setPlace(Number(e.target.value))} className="mt-1.5 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
+              {LINK_PLACES.map((p, i) => <option key={p.label} value={i}>{p.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <Label htmlFor="src-campaign" className="text-xs">Name for this ad or post (optional)</Label>
+            <Input id="src-campaign" value={campaign} onChange={(e) => setCampaign(e.target.value)} placeholder="e.g. october video ad" maxLength={60} className="mt-1.5" />
+          </div>
+        </div>
+        <div className="mt-3 flex items-center gap-2">
+          <code className="min-w-0 flex-1 truncate rounded-md bg-background px-3 py-2 text-xs">{link}</code>
+          <Button size="sm" variant="outline" onClick={async () => { await navigator.clipboard.writeText(link); toast.success("Tracked link copied"); }}>
+            <Copy className="mr-1.5 h-3.5 w-3.5" /> Copy
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1313,9 +1413,9 @@ function WebinarDetail() {
     if (!rows.length) return toast.error("No registrations to export yet.");
     // CSV-escape: wrap in quotes and double any inner quotes.
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const header = ["Name", "Email", "Phone", "Registered At"];
+    const header = ["Name", "Email", "Phone", "Registered At", "Source", "Medium", "Campaign", "Content"];
     const lines = rows.map((r: any) =>
-      [r.name ?? "", r.email ?? "", r.phone ?? "", new Date(r.registered_at).toISOString()].map(esc).join(","),
+      [r.name ?? "", r.email ?? "", r.phone ?? "", new Date(r.registered_at).toISOString(), r.source ?? "", r.utm_medium ?? "", r.utm_campaign ?? "", r.utm_content ?? ""].map(esc).join(","),
     );
     // Prepend BOM so Excel opens UTF-8 (accented names) correctly.
     const csv = "﻿" + [header.map(esc).join(","), ...lines].join("\r\n");
@@ -1471,6 +1571,8 @@ function WebinarDetail() {
           {/* Recordings */}
           <RecordingsSection webinarId={webinar.id} />
 
+          <SourcesSection registrations={(registrations ?? []) as RegRow[]} publicUrl={publicUrl} />
+
           {/* Recent registrations */}
           <div className="rounded-xl border border-border bg-card p-5 shadow-card">
             <div className="mb-4 flex items-center justify-between gap-3">
@@ -1498,7 +1600,10 @@ function WebinarDetail() {
                         {r.email}{(r as any).phone ? ` · ${(r as any).phone}` : ""}
                       </div>
                     </div>
-                    <div className="text-xs text-muted-foreground">{new Date(r.registered_at).toLocaleString()}</div>
+                    <div className="text-right text-xs text-muted-foreground">
+                      {(r as any).source && <div className="mb-0.5 inline-block rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">{(r as any).source}</div>}
+                      <div>{new Date(r.registered_at).toLocaleString()}</div>
+                    </div>
                   </div>
                 ))}
               </div>

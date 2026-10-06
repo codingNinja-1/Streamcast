@@ -10,6 +10,8 @@ export type NurtureTemplate = {
   body: string;
   cta_label: string;
   cta_target: CtaTarget;
+  whatsapp_template_id: string | null;
+  whatsapp_vars: string;
 };
 
 // Who the follow-up emails come from and are signed by. A person's name reads
@@ -45,6 +47,13 @@ export function nurtureVars(opts: { origin: string; priceNaira: number; firstNam
     billing_url: `${opts.origin}${CTA_TARGETS.billing.path}`,
     guide_url: `${opts.origin}${CTA_TARGETS.guide.path}`,
   };
+}
+
+// Termii template data: the placeholders listed in whatsapp_vars fill the
+// template's {{1}}, {{2}}, … in order.
+export function whatsappTemplateData(t: Pick<NurtureTemplate, "whatsapp_vars">, vars: Record<string, string>) {
+  const keys = t.whatsapp_vars.split(",").map((k) => k.trim().replace(/^\{\{\s*|\s*\}\}$/g, "")).filter(Boolean);
+  return Object.fromEntries(keys.map((k, i) => [String(i + 1), vars[k] ?? ""]));
 }
 
 const fill = (s: string, vars: Record<string, string>) => s.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k) => vars[k] ?? m);

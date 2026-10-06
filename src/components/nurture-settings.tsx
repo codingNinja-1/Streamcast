@@ -148,6 +148,8 @@ function TemplateEditor({ template, priceNaira, onSaved, onTest, testing }: {
           body: form.body,
           cta_label: form.cta_label.trim(),
           cta_target: form.cta_target,
+          whatsapp_template_id: form.whatsapp_template_id?.trim() || null,
+          whatsapp_vars: form.whatsapp_vars.trim(),
           updated_at: new Date().toISOString(),
         })
         .eq("step", template.step);
@@ -213,6 +215,19 @@ function TemplateEditor({ template, priceNaira, onSaved, onTest, testing }: {
               className="mt-1.5 h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
               {(Object.keys(CTA_TARGETS) as CtaTarget[]).map((k) => <option key={k} value={k}>{CTA_TARGETS[k].label}</option>)}
             </select>
+          </div>
+        </div>
+        <div className="rounded-lg border border-border p-3">
+          <div className="text-xs font-medium">Also send on WhatsApp <span className="font-normal text-muted-foreground">· optional, needs Termii set up (Admin → WhatsApp)</span></div>
+          <div className="mt-2 grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="text-[11px] text-muted-foreground" htmlFor={`n-wa-${template.step}`}>Approved Termii template ID</label>
+              <Input id={`n-wa-${template.step}`} value={form.whatsapp_template_id ?? ""} onChange={(e) => set("whatsapp_template_id", e.target.value)} placeholder="Leave empty for email only" className="mt-1" />
+            </div>
+            <div>
+              <label className="text-[11px] text-muted-foreground" htmlFor={`n-wav-${template.step}`}>{"Fills {{1}}, {{2}}, … in order"}</label>
+              <Input id={`n-wav-${template.step}`} value={form.whatsapp_vars} onChange={(e) => set("whatsapp_vars", e.target.value)} placeholder="first_name, price" className="mt-1" />
+            </div>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 pt-1">

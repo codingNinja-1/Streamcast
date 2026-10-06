@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp, Settings, Gift, Megaphone, Trash2, LifeBuoy, Target, Newspaper } from "lucide-react";
@@ -15,6 +16,7 @@ import { getBillingOverview } from "@/lib/admin-billing.functions";
 import { getAdminUsers, getReferralAudit } from "@/lib/admin-users.functions";
 import { adminEndWebinarSession, adminDeleteWebinar } from "@/lib/admin-webinars.functions";
 import { NurtureSettings } from "@/components/nurture-settings";
+import { WhatsAppSettings } from "@/components/whatsapp-settings";
 import { whatsappLink } from "@/lib/phone";
 import { toast } from "sonner";
 
@@ -22,7 +24,19 @@ function naira(kobo: number) {
   return `₦${(kobo / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
 }
 
+const TABS = [
+  { key: "overview", label: "Overview" },
+  { key: "revenue", label: "Revenue" },
+  { key: "users", label: "Users" },
+  { key: "webinars", label: "Webinars" },
+  { key: "emails", label: "Emails" },
+  { key: "whatsapp", label: "WhatsApp" },
+  { key: "settings", label: "Settings" },
+] as const;
+type AdminTab = (typeof TABS)[number]["key"];
+
 export const Route = createFileRoute("/_app/dashboard/admin")({
+  validateSearch: z.object({ tab: z.enum(TABS.map((t) => t.key) as [AdminTab, ...AdminTab[]]).optional().catch(undefined) }),
   component: AdminPage,
 });
 
@@ -44,6 +58,7 @@ type SubscriptionAdminRow = {
 };
 
 function AdminPage() {
+  const tab: AdminTab = Route.useSearch().tab ?? "overview";
   const { isAdmin, isLoading: checkingAdmin } = useIsAdmin();
   const appCfg = useAppConfig();
   const qc = useQueryClient();
@@ -250,427 +265,475 @@ function AdminPage() {
 
   return (
     <div className="mx-auto max-w-6xl p-6 md:p-10">
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Admin</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Platform-wide view across all hosts.</p>
+      <div className="mb-6">
+        <h1 className="text-3xl font-semibold tracking-tight">Admin</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Platform-wide view across all hosts.</p>
+      </div>
+
+      <nav className="-mx-6 mb-8 overflow-x-auto border-b border-border px-6 md:mx-0 md:px-0" aria-label="Admin sections">
+        <div className="flex min-w-max gap-1">
+          {TABS.map((t) => (
+            <Link
+              key={t.key}
+              to="/dashboard/admin"
+              search={{ tab: t.key }}
+              className={`-mb-px border-b-2 px-3 py-2.5 text-sm transition-colors ${tab === t.key ? "border-primary font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}
+            >
+              {t.label}
+            </Link>
+          ))}
+          <Link to="/dashboard/blog" className="-mb-px flex items-center gap-1.5 border-b-2 border-transparent px-3 py-2.5 text-sm text-muted-foreground hover:text-foreground">
+            <Newspaper className="h-3.5 w-3.5" /> Blog
+          </Link>
         </div>
-        <Link to="/dashboard/blog"><Button variant="outline" size="sm" className="gap-1.5"><Newspaper className="h-4 w-4" /> Blog posts</Button></Link>
-      </div>
+      </nav>
 
-      {/* Stats */}
-      <div className="mb-6 grid gap-3 grid-cols-2 md:grid-cols-4">
-        <StatCard icon={<Video className="h-3.5 w-3.5" />} label="Webinars" value={webinars.length} />
-        <StatCard icon={<Users className="h-3.5 w-3.5" />} label="Hosts" value={profiles.length} />
-        <StatCard icon={<Users className="h-3.5 w-3.5" />} label="Registrations" value={registrations.length} />
-        <StatCard icon={<Radio className="h-3.5 w-3.5" />} label="Live right now" value={liveNowCount} highlight={liveNowCount > 0} />
-      </div>
+      {tab === "overview" && (
+        <>
+        {/* Stats */}
+        <div className="mb-6 grid gap-3 grid-cols-2 md:grid-cols-4">
+          <StatCard icon={<Video className="h-3.5 w-3.5" />} label="Webinars" value={webinars.length} />
+          <StatCard icon={<Users className="h-3.5 w-3.5" />} label="Hosts" value={profiles.length} />
+          <StatCard icon={<Users className="h-3.5 w-3.5" />} label="Registrations" value={registrations.length} />
+          <StatCard icon={<Radio className="h-3.5 w-3.5" />} label="Live right now" value={liveNowCount} highlight={liveNowCount > 0} />
+        </div>
 
-      {/* Pricing + referral program settings */}
-      <AdminSettings />
-
-      {/* Launch funnel + trends */}
-      <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><TrendingUp className="h-4 w-4" /> Launch metrics</h2>
-      <div className="mb-8 grid gap-4 md:grid-cols-2">
-        {/* Activation funnel */}
-        <div className="rounded-xl border border-border bg-card p-5 shadow-card">
-          <div className="mb-4 text-xs font-medium uppercase tracking-wide text-muted-foreground">Activation funnel</div>
-          <div className="space-y-3">
-            {funnel.map((stage, i) => {
-              const pctOfTop = funnel[0].value > 0 ? (stage.value / funnel[0].value) * 100 : 0;
-              const prev = i > 0 ? funnel[i - 1].value : null;
-              const conv = prev && prev > 0 ? Math.round((stage.value / prev) * 100) : null;
-              return (
-                <div key={stage.label}>
-                  <div className="mb-1 flex items-center justify-between text-sm">
-                    <span>{stage.label}</span>
-                    <span className="tabular-nums">
-                      <span className="font-semibold">{stage.value}</span>
-                      {conv != null && <span className="ml-2 text-xs text-muted-foreground">{conv}%</span>}
-                    </span>
+        {/* Launch funnel + trends */}
+        <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><TrendingUp className="h-4 w-4" /> Launch metrics</h2>
+        <div className="mb-8 grid gap-4 md:grid-cols-2">
+          {/* Activation funnel */}
+          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+            <div className="mb-4 text-xs font-medium uppercase tracking-wide text-muted-foreground">Activation funnel</div>
+            <div className="space-y-3">
+              {funnel.map((stage, i) => {
+                const pctOfTop = funnel[0].value > 0 ? (stage.value / funnel[0].value) * 100 : 0;
+                const prev = i > 0 ? funnel[i - 1].value : null;
+                const conv = prev && prev > 0 ? Math.round((stage.value / prev) * 100) : null;
+                return (
+                  <div key={stage.label}>
+                    <div className="mb-1 flex items-center justify-between text-sm">
+                      <span>{stage.label}</span>
+                      <span className="tabular-nums">
+                        <span className="font-semibold">{stage.value}</span>
+                        {conv != null && <span className="ml-2 text-xs text-muted-foreground">{conv}%</span>}
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                      <div className="h-full rounded-full bg-gradient-primary" style={{ width: `${Math.max(pctOfTop, stage.value > 0 ? 4 : 0)}%` }} />
+                    </div>
                   </div>
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                    <div className="h-full rounded-full bg-gradient-primary" style={{ width: `${Math.max(pctOfTop, stage.value > 0 ? 4 : 0)}%` }} />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Weekly trends */}
-        <div className="rounded-xl border border-border bg-card p-5 shadow-card">
-          <WeeklyBars title="New signups · last 8 weeks" values={signupWeeks} format={(v) => String(v)} />
-          <div className="mt-5 border-t border-border pt-4">
-            <WeeklyBars title="Revenue · last 8 weeks" values={revenueWeeks} format={(v) => (v ? naira(v) : "₦0")} />
-          </div>
-        </div>
-      </div>
-
-      {/* Health warnings */}
-      {stalled.length > 0 && (
-        <div className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
-          <div className="flex items-center gap-2 text-sm font-medium text-amber-500">
-            <AlertTriangle className="h-4 w-4" /> {stalled.length} occurrence{stalled.length > 1 ? "s" : ""} overdue to start
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Scheduled to go live more than 2 minutes ago but still pending — check that the scheduler is running.
-          </p>
-        </div>
-      )}
-      {failedEmails.length > 0 && (
-        <div className="mb-6 rounded-xl border border-destructive/30 bg-destructive/10 p-4">
-          <div className="flex items-center gap-2 text-sm font-medium text-destructive">
-            <AlertTriangle className="h-4 w-4" /> {failedEmails.length} email{failedEmails.length > 1 ? "s" : ""} failed to send
-          </div>
-        </div>
-      )}
-
-      {/* Revenue */}
-      <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><Banknote className="h-4 w-4" /> Revenue</h2>
-      <div className="mb-6 grid gap-3 grid-cols-2 md:grid-cols-4">
-        <StatCard
-          label="Total collected"
-          value={billing ? naira(billing.totalVolumeKobo) : "—"}
-        />
-        <StatCard
-          label="MRR"
-          value={`₦${(((subscriptions ?? []).filter((s) => s.status === "active").length) * appCfg.pro_price_naira).toLocaleString()}`}
-        />
-        <StatCard
-          label="Pro subscribers"
-          value={(subscriptions ?? []).filter((s) => s.status === "active" || s.status === "non_renewing").length}
-        />
-        <StatCard
-          label="Payment issues"
-          value={(subscriptions ?? []).filter((s) => s.status === "attention").length}
-          highlight={(subscriptions ?? []).some((s) => s.status === "attention")}
-          danger
-          selected={showIssues}
-          onClick={() => setShowIssues((v) => !v)}
-        />
-      </div>
-
-      {showIssues && (() => {
-        const issues = (users ?? []).filter((u) => u.subscriptionStatus === "attention");
-        return (
-          <div className="mb-6 overflow-hidden rounded-xl border border-destructive/30 bg-destructive/5">
-            <div className="border-b border-destructive/20 px-4 py-2.5 text-sm font-semibold text-destructive">
-              Payment issues ({issues.length})
+                );
+              })}
             </div>
-            {issues.length === 0 ? (
-              <p className="p-4 text-sm text-muted-foreground">No payment issues right now. 🎉</p>
-            ) : (
-              <div className="divide-y divide-border/50">
-                {issues.map((u) => (
-                  <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
-                    <div className="min-w-0">
-                      <a href={`mailto:${u.email}`} className="font-medium text-primary hover:underline">{u.email || u.id}</a>
-                      <div className="text-xs text-destructive">
-                        {u.subscriptionFailureReason
-                          ? `Paystack: "${u.subscriptionFailureReason}" — the host needs to update their card.`
-                          : "Last subscription payment failed — the host needs to update their card."}
-                      </div>
-                    </div>
-                    <div className="shrink-0 text-xs text-muted-foreground">
-                      {u.periodEnd ? `Access until ${new Date(u.periodEnd).toLocaleDateString()}` : "No active period"}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            <p className="border-t border-border/50 px-4 py-2 text-[11px] text-muted-foreground">
-              Paystack retries failed charges automatically; the host can also fix it from their Billing page. Click an email to reach out.
+          </div>
+
+          {/* Weekly trends */}
+          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+            <WeeklyBars title="New signups · last 8 weeks" values={signupWeeks} format={(v) => String(v)} />
+            <div className="mt-5 border-t border-border pt-4">
+              <WeeklyBars title="Revenue · last 8 weeks" values={revenueWeeks} format={(v) => (v ? naira(v) : "₦0")} />
+            </div>
+          </div>
+        </div>
+
+        {/* Health warnings */}
+        {stalled.length > 0 && (
+          <div className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
+            <div className="flex items-center gap-2 text-sm font-medium text-amber-500">
+              <AlertTriangle className="h-4 w-4" /> {stalled.length} occurrence{stalled.length > 1 ? "s" : ""} overdue to start
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Scheduled to go live more than 2 minutes ago but still pending — check that the scheduler is running.
             </p>
           </div>
-        );
-      })()}
-      {billingError && (
-        <div className="mb-6 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
-          Could not load Paystack data: {(billingError as Error).message}
-        </div>
-      )}
-      {billing && billing.transactions.length > 0 && (
-        <div className="mb-8 overflow-hidden rounded-xl border border-border bg-card">
-          <div className="border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium uppercase text-muted-foreground">
-            Recent transactions
+        )}
+        {failedEmails.length > 0 && (
+          <div className="mb-6 rounded-xl border border-destructive/30 bg-destructive/10 p-4">
+            <div className="flex items-center gap-2 text-sm font-medium text-destructive">
+              <AlertTriangle className="h-4 w-4" /> {failedEmails.length} email{failedEmails.length > 1 ? "s" : ""} failed to send
+            </div>
           </div>
-          <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-sm">
-            <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-              <tr>
-                <th className="p-3">Customer</th>
-                <th className="p-3">Amount</th>
-                <th className="p-3">Status</th>
-                <th className="p-3">Channel</th>
-                <th className="p-3">Date</th>
-                <th className="p-3">Reference</th>
-              </tr>
-            </thead>
-            <tbody>
-              {billing.transactions.map((t) => (
-                <tr key={t.reference} className="border-b border-border/60 last:border-0">
-                  <td className="max-w-[200px] truncate p-3">{t.customerEmail ?? "—"}</td>
-                  <td className="p-3 font-medium">{naira(t.amountKobo)}</td>
-                  <td className="p-3">
-                    <span className={t.status === "success" ? "text-emerald-400" : t.status === "failed" ? "text-destructive" : "text-muted-foreground"}>
-                      {t.status}
-                    </span>
-                  </td>
-                  <td className="p-3 text-muted-foreground">{t.channel ?? "—"}</td>
-                  <td className="p-3 text-muted-foreground">{t.paidAt ? new Date(t.paidAt).toLocaleString() : "—"}</td>
-                  <td className="p-3 font-mono text-xs text-muted-foreground">{t.reference}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
-        </div>
+        )}
+        </>
       )}
 
-      {/* Users */}
-      {(() => {
-        const list = users ?? [];
-        const proCount = list.filter((u) => u.plan === "pro").length;
-        const freeCount = list.length - proCount;
-        const shown = userFilter === "all" ? list : list.filter((u) => u.plan === userFilter);
-        return (
-          <>
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="flex items-center gap-2 text-lg font-semibold"><Users className="h-4 w-4" /> Users</h2>
-              <div className="flex gap-1.5 text-xs">
-                {([["all", `All ${list.length}`], ["pro", `Pro ${proCount}`], ["free", `Free ${freeCount}`]] as const).map(([key, label]) => (
-                  <button
-                    key={key}
-                    onClick={() => setUserFilter(key)}
-                    className={`rounded-full px-3 py-1 ${userFilter === key ? "bg-primary text-primary-foreground" : "border border-border text-muted-foreground hover:text-foreground"}`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="mb-8 overflow-hidden rounded-xl border border-border bg-card">
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[780px] text-sm">
-                  <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-                    <tr>
-                      <th className="p-3">Email</th>
-                      <th className="p-3">Name</th>
-                      <th className="p-3">WhatsApp</th>
-                      <th className="p-3">Plan</th>
-                      <th className="p-3">Webinars</th>
-                      <th className="p-3">Joined</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shown.length === 0 ? (
-                      <tr><td colSpan={6} className="p-4 text-center text-muted-foreground">{users ? "No users." : "Loading…"}</td></tr>
-                    ) : shown.map((u) => (
-                      <tr key={u.id} className="border-b border-border/50 last:border-0">
-                        <td className="p-3">
-                          <a href={`mailto:${u.email}`} className="text-primary hover:underline">{u.email || "—"}</a>
-                          {u.isAdmin && <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-500">ADMIN</span>}
-                        </td>
-                        <td className="p-3 text-muted-foreground">{u.displayName || "—"}</td>
-                        <td className="whitespace-nowrap p-3">
-                          {u.whatsapp
-                            ? <a href={whatsappLink(u.whatsapp)} target="_blank" rel="noreferrer" className="text-primary hover:underline">{u.whatsapp}</a>
-                            : <span className="text-muted-foreground">—</span>}
-                        </td>
-                        <td className="p-3">
-                          {u.plan === "pro" ? (
-                            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-500">Pro</span>
-                          ) : (
-                            <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Free</span>
-                          )}
-                          {u.subscriptionStatus && u.subscriptionStatus !== "active" && (
-                            <span className="ml-1 text-[10px] text-muted-foreground">({u.subscriptionStatus})</span>
-                          )}
-                        </td>
-                        <td className="p-3 text-muted-foreground">{u.webinarCount}</td>
-                        <td className="p-3 text-muted-foreground">{new Date(u.createdAt).toLocaleDateString()}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </>
-        );
-      })()}
-
-      {/* Referral audit */}
-      {(referralAudit?.length ?? 0) > 0 && (
+      {tab === "revenue" && (
         <>
-          <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><Gift className="h-4 w-4" /> Referrals</h2>
-          <div className="mb-8 space-y-3">
-            {referralAudit!.map((r) => (
-              <div key={r.referrerId} className="overflow-hidden rounded-xl border border-border bg-card">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-2.5">
-                  <div className="flex items-center gap-2 text-sm">
-                    <span className="font-medium">{r.referrerEmail}</span>
-                    {r.referrerIsPro
-                      ? <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-500">PRO</span>
-                      : <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">FREE</span>}
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    {r.totalReferred} referred · {r.qualified} became Pro · {r.rewarded} rewarded
-                  </div>
-                </div>
+        {/* Revenue */}
+        <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><Banknote className="h-4 w-4" /> Revenue</h2>
+        <div className="mb-6 grid gap-3 grid-cols-2 md:grid-cols-4">
+          <StatCard
+            label="Total collected"
+            value={billing ? naira(billing.totalVolumeKobo) : "—"}
+          />
+          <StatCard
+            label="MRR"
+            value={`₦${(((subscriptions ?? []).filter((s) => s.status === "active").length) * appCfg.pro_price_naira).toLocaleString()}`}
+          />
+          <StatCard
+            label="Pro subscribers"
+            value={(subscriptions ?? []).filter((s) => s.status === "active" || s.status === "non_renewing").length}
+          />
+          <StatCard
+            label="Payment issues"
+            value={(subscriptions ?? []).filter((s) => s.status === "attention").length}
+            highlight={(subscriptions ?? []).some((s) => s.status === "attention")}
+            danger
+            selected={showIssues}
+            onClick={() => setShowIssues((v) => !v)}
+          />
+        </div>
+
+        {showIssues && (() => {
+          const issues = (users ?? []).filter((u) => u.subscriptionStatus === "attention");
+          return (
+            <div className="mb-6 overflow-hidden rounded-xl border border-destructive/30 bg-destructive/5">
+              <div className="border-b border-destructive/20 px-4 py-2.5 text-sm font-semibold text-destructive">
+                Payment issues ({issues.length})
+              </div>
+              {issues.length === 0 ? (
+                <p className="p-4 text-sm text-muted-foreground">No payment issues right now. 🎉</p>
+              ) : (
                 <div className="divide-y divide-border/50">
-                  {r.referred.map((u, i) => (
-                    <div key={i} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
-                      <span className="truncate text-muted-foreground">{u.email}</span>
-                      <div className="flex shrink-0 items-center gap-1.5 text-[10px]">
-                        {u.isPro
-                          ? <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-500">Pro</span>
-                          : <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">Free</span>}
-                        {u.qualified && <span className="rounded-full bg-primary/15 px-2 py-0.5 font-medium text-primary">Qualified</span>}
-                        {u.rewarded && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-500">Rewarded</span>}
+                  {issues.map((u) => (
+                    <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+                      <div className="min-w-0">
+                        <a href={`mailto:${u.email}`} className="font-medium text-primary hover:underline">{u.email || u.id}</a>
+                        <div className="text-xs text-destructive">
+                          {u.subscriptionFailureReason
+                            ? `Paystack: "${u.subscriptionFailureReason}" — the host needs to update their card.`
+                            : "Last subscription payment failed — the host needs to update their card."}
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-xs text-muted-foreground">
+                        {u.periodEnd ? `Access until ${new Date(u.periodEnd).toLocaleDateString()}` : "No active period"}
                       </div>
                     </div>
                   ))}
                 </div>
-              </div>
-            ))}
+              )}
+              <p className="border-t border-border/50 px-4 py-2 text-[11px] text-muted-foreground">
+                Paystack retries failed charges automatically; the host can also fix it from their Billing page. Click an email to reach out.
+              </p>
+            </div>
+          );
+        })()}
+        {billingError && (
+          <div className="mb-6 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+            Could not load Paystack data: {(billingError as Error).message}
           </div>
+        )}
+        {billing && billing.transactions.length > 0 && (
+          <div className="mb-8 overflow-hidden rounded-xl border border-border bg-card">
+            <div className="border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium uppercase text-muted-foreground">
+              Recent transactions
+            </div>
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
+                <tr>
+                  <th className="p-3">Customer</th>
+                  <th className="p-3">Amount</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3">Channel</th>
+                  <th className="p-3">Date</th>
+                  <th className="p-3">Reference</th>
+                </tr>
+              </thead>
+              <tbody>
+                {billing.transactions.map((t) => (
+                  <tr key={t.reference} className="border-b border-border/60 last:border-0">
+                    <td className="max-w-[200px] truncate p-3">{t.customerEmail ?? "—"}</td>
+                    <td className="p-3 font-medium">{naira(t.amountKobo)}</td>
+                    <td className="p-3">
+                      <span className={t.status === "success" ? "text-emerald-400" : t.status === "failed" ? "text-destructive" : "text-muted-foreground"}>
+                        {t.status}
+                      </span>
+                    </td>
+                    <td className="p-3 text-muted-foreground">{t.channel ?? "—"}</td>
+                    <td className="p-3 text-muted-foreground">{t.paidAt ? new Date(t.paidAt).toLocaleString() : "—"}</td>
+                    <td className="p-3 font-mono text-xs text-muted-foreground">{t.reference}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            </div>
+          </div>
+        )}
         </>
       )}
 
-      {/* All webinars */}
-      <h2 className="mb-3 text-lg font-semibold">All webinars</h2>
-      <div className="mb-8 overflow-hidden rounded-xl border border-border bg-card">
-        <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-sm">
-          <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-            <tr>
-              <th className="p-3">Title</th>
-              <th className="p-3">Host</th>
-              <th className="p-3">Status</th>
-              <th className="p-3">Registrations</th>
-              <th className="p-3">Created</th>
-              <th className="p-3"></th>
-            </tr>
-          </thead>
-          <tbody>
-            {webinars.map((w) => {
-              const nextOcc = w.is_automated ? nextOccByWebinar.get(w.id) : null;
-              const displayStatus = nextOcc ? (nextOcc.status === "live" ? "live" : "scheduled") : w.status;
-              const displayScheduledAt = nextOcc ? nextOcc.starts_at : w.scheduled_at;
-              return (
-                <tr key={w.id} className="border-b border-border/60 last:border-0">
-                  <td className="max-w-[240px] truncate p-3 font-medium">
-                    <Link to="/dashboard/webinars/$id" params={{ id: w.id }} className="hover:underline">{w.title}</Link>
-                  </td>
-                  <td className="p-3 text-muted-foreground">{nameByHost.get(w.host_id) ?? "—"}</td>
-                  <td className="p-3"><StatusBadge status={displayStatus} scheduledAt={displayScheduledAt} /></td>
-                  <td className="p-3">{regCountByWebinar.get(w.id) ?? 0}</td>
-                  <td className="p-3 text-muted-foreground">{new Date(w.created_at).toLocaleDateString()}</td>
-                  <td className="p-3 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      {(nextOcc?.status === "live" || w.status === "live") && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={endingId === w.id}
-                          onClick={() => {
-                            if (confirm(`End the live session for "${w.title}"?`)) endOccurrence.mutate(w.id);
-                          }}
-                        >
-                          {endingId === w.id && endOccurrence.isPending ? "Ending…" : "End session"}
-                        </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="text-muted-foreground hover:text-destructive"
-                        disabled={endingId === w.id}
-                        aria-label={`Delete ${w.title}`}
-                        title="Delete webinar"
-                        onClick={() => {
-                          if (confirm(`Delete "${w.title}" by ${nameByHost.get(w.host_id) ?? "this host"}? This cannot be undone.`)) deleteWebinar.mutate(w.id);
-                        }}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-            {webinars.length === 0 && (
-              <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">No webinars yet.</td></tr>
-            )}
-          </tbody>
-        </table>
-        </div>
-      </div>
+      {tab === "users" && (
+        <>
+        {/* Users */}
+        {(() => {
+          const list = users ?? [];
+          const proCount = list.filter((u) => u.plan === "pro").length;
+          const freeCount = list.length - proCount;
+          const shown = userFilter === "all" ? list : list.filter((u) => u.plan === userFilter);
+          return (
+            <>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <h2 className="flex items-center gap-2 text-lg font-semibold"><Users className="h-4 w-4" /> Users</h2>
+                <div className="flex gap-1.5 text-xs">
+                  {([["all", `All ${list.length}`], ["pro", `Pro ${proCount}`], ["free", `Free ${freeCount}`]] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      onClick={() => setUserFilter(key)}
+                      className={`rounded-full px-3 py-1 ${userFilter === key ? "bg-primary text-primary-foreground" : "border border-border text-muted-foreground hover:text-foreground"}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="mb-8 overflow-hidden rounded-xl border border-border bg-card">
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[780px] text-sm">
+                    <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
+                      <tr>
+                        <th className="p-3">Email</th>
+                        <th className="p-3">Name</th>
+                        <th className="p-3">WhatsApp</th>
+                        <th className="p-3">Plan</th>
+                        <th className="p-3">Webinars</th>
+                        <th className="p-3">Joined</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shown.length === 0 ? (
+                        <tr><td colSpan={6} className="p-4 text-center text-muted-foreground">{users ? "No users." : "Loading…"}</td></tr>
+                      ) : shown.map((u) => (
+                        <tr key={u.id} className="border-b border-border/50 last:border-0">
+                          <td className="p-3">
+                            <a href={`mailto:${u.email}`} className="text-primary hover:underline">{u.email || "—"}</a>
+                            {u.isAdmin && <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-500">ADMIN</span>}
+                          </td>
+                          <td className="p-3 text-muted-foreground">{u.displayName || "—"}</td>
+                          <td className="whitespace-nowrap p-3">
+                            {u.whatsapp
+                              ? <a href={whatsappLink(u.whatsapp)} target="_blank" rel="noreferrer" className="text-primary hover:underline">{u.whatsapp}</a>
+                              : <span className="text-muted-foreground">—</span>}
+                          </td>
+                          <td className="p-3">
+                            {u.plan === "pro" ? (
+                              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-500">Pro</span>
+                            ) : (
+                              <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Free</span>
+                            )}
+                            {u.subscriptionStatus && u.subscriptionStatus !== "active" && (
+                              <span className="ml-1 text-[10px] text-muted-foreground">({u.subscriptionStatus})</span>
+                            )}
+                          </td>
+                          <td className="p-3 text-muted-foreground">{u.webinarCount}</td>
+                          <td className="p-3 text-muted-foreground">{new Date(u.createdAt).toLocaleDateString()}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          );
+        })()}
 
-      {/* Email delivery health */}
-      <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><Mail className="h-4 w-4" /> Email delivery</h2>
-      <p className="mb-3 text-xs text-muted-foreground">Tap a card to see the emails in that state.</p>
-      <div className="mb-6 grid gap-3 grid-cols-3">
-        <StatCard
-          label="Pending"
-          value={pendingEmails.length}
-          selected={emailFilter === "pending"}
-          onClick={() => setEmailFilter(emailFilter === "pending" ? null : "pending")}
-        />
-        <StatCard
-          label="Sent"
-          value={sentEmails.length}
-          selected={emailFilter === "sent"}
-          onClick={() => setEmailFilter(emailFilter === "sent" ? null : "sent")}
-        />
-        <StatCard
-          label="Failed"
-          value={failedEmails.length}
-          highlight={failedEmails.length > 0}
-          danger
-          selected={emailFilter === "failed"}
-          onClick={() => setEmailFilter(emailFilter === "failed" ? null : "failed")}
-        />
-      </div>
-      {emailFilter && (
-        <div className="overflow-hidden rounded-xl border border-border bg-card">
-          <div className="border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium uppercase text-muted-foreground">
-            {emailFilter} emails ({filteredEmails.length})
-          </div>
-          {filteredEmails.length === 0 ? (
-            <div className="p-6 text-center text-sm text-muted-foreground">No {emailFilter} emails.</div>
-          ) : (
+        {/* Referral audit */}
+        {(referralAudit?.length ?? 0) > 0 && (
+          <>
+            <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><Gift className="h-4 w-4" /> Referrals</h2>
+            <div className="mb-8 space-y-3">
+              {referralAudit!.map((r) => (
+                <div key={r.referrerId} className="overflow-hidden rounded-xl border border-border bg-card">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-2.5">
+                    <div className="flex items-center gap-2 text-sm">
+                      <span className="font-medium">{r.referrerEmail}</span>
+                      {r.referrerIsPro
+                        ? <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-500">PRO</span>
+                        : <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">FREE</span>}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      {r.totalReferred} referred · {r.qualified} became Pro · {r.rewarded} rewarded
+                    </div>
+                  </div>
+                  <div className="divide-y divide-border/50">
+                    {r.referred.map((u, i) => (
+                      <div key={i} className="flex items-center justify-between gap-3 px-4 py-2 text-sm">
+                        <span className="truncate text-muted-foreground">{u.email}</span>
+                        <div className="flex shrink-0 items-center gap-1.5 text-[10px]">
+                          {u.isPro
+                            ? <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-500">Pro</span>
+                            : <span className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">Free</span>}
+                          {u.qualified && <span className="rounded-full bg-primary/15 px-2 py-0.5 font-medium text-primary">Qualified</span>}
+                          {u.rewarded && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-medium text-amber-500">Rewarded</span>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+        </>
+      )}
+
+      {tab === "webinars" && (
+        <>
+        {/* All webinars */}
+        <h2 className="mb-3 text-lg font-semibold">All webinars</h2>
+        <div className="mb-8 overflow-hidden rounded-xl border border-border bg-card">
           <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
             <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
               <tr>
-                <th className="p-3">Kind</th>
-                <th className="p-3">To</th>
-                <th className="p-3">{emailFilter === "sent" ? "Sent at" : "Scheduled for"}</th>
-                <th className="p-3">Attempts</th>
-                {emailFilter === "failed" && <th className="p-3">Error</th>}
+                <th className="p-3">Title</th>
+                <th className="p-3">Host</th>
+                <th className="p-3">Status</th>
+                <th className="p-3">Registrations</th>
+                <th className="p-3">Created</th>
+                <th className="p-3"></th>
               </tr>
             </thead>
             <tbody>
-              {filteredEmails.slice(0, 50).map((j) => (
-                <tr key={j.id} className="border-b border-border/60 last:border-0">
-                  <td className="p-3">{j.kind}</td>
-                  <td className="p-3 text-muted-foreground">{j.to_email}</td>
-                  <td className="p-3 text-muted-foreground">
-                    {new Date(emailFilter === "sent" ? j.sent_at! : j.send_at).toLocaleString()}
-                  </td>
-                  <td className="p-3">{j.attempts}</td>
-                  {emailFilter === "failed" && (
-                    <td className="max-w-[320px] truncate p-3 text-destructive" title={j.error ?? ""}>{j.error}</td>
-                  )}
-                </tr>
-              ))}
+              {webinars.map((w) => {
+                const nextOcc = w.is_automated ? nextOccByWebinar.get(w.id) : null;
+                const displayStatus = nextOcc ? (nextOcc.status === "live" ? "live" : "scheduled") : w.status;
+                const displayScheduledAt = nextOcc ? nextOcc.starts_at : w.scheduled_at;
+                return (
+                  <tr key={w.id} className="border-b border-border/60 last:border-0">
+                    <td className="max-w-[240px] truncate p-3 font-medium">
+                      <Link to="/dashboard/webinars/$id" params={{ id: w.id }} className="hover:underline">{w.title}</Link>
+                    </td>
+                    <td className="p-3 text-muted-foreground">{nameByHost.get(w.host_id) ?? "—"}</td>
+                    <td className="p-3"><StatusBadge status={displayStatus} scheduledAt={displayScheduledAt} /></td>
+                    <td className="p-3">{regCountByWebinar.get(w.id) ?? 0}</td>
+                    <td className="p-3 text-muted-foreground">{new Date(w.created_at).toLocaleDateString()}</td>
+                    <td className="p-3 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        {(nextOcc?.status === "live" || w.status === "live") && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={endingId === w.id}
+                            onClick={() => {
+                              if (confirm(`End the live session for "${w.title}"?`)) endOccurrence.mutate(w.id);
+                            }}
+                          >
+                            {endingId === w.id && endOccurrence.isPending ? "Ending…" : "End session"}
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-muted-foreground hover:text-destructive"
+                          disabled={endingId === w.id}
+                          aria-label={`Delete ${w.title}`}
+                          title="Delete webinar"
+                          onClick={() => {
+                            if (confirm(`Delete "${w.title}" by ${nameByHost.get(w.host_id) ?? "this host"}? This cannot be undone.`)) deleteWebinar.mutate(w.id);
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {webinars.length === 0 && (
+                <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">No webinars yet.</td></tr>
+              )}
             </tbody>
           </table>
           </div>
-          )}
         </div>
+        </>
       )}
+
+      {tab === "emails" && (
+        <>
+        {/* Email delivery health */}
+        <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><Mail className="h-4 w-4" /> Email delivery</h2>
+        <p className="mb-3 text-xs text-muted-foreground">Tap a card to see the emails in that state.</p>
+        <div className="mb-6 grid gap-3 grid-cols-3">
+          <StatCard
+            label="Pending"
+            value={pendingEmails.length}
+            selected={emailFilter === "pending"}
+            onClick={() => setEmailFilter(emailFilter === "pending" ? null : "pending")}
+          />
+          <StatCard
+            label="Sent"
+            value={sentEmails.length}
+            selected={emailFilter === "sent"}
+            onClick={() => setEmailFilter(emailFilter === "sent" ? null : "sent")}
+          />
+          <StatCard
+            label="Failed"
+            value={failedEmails.length}
+            highlight={failedEmails.length > 0}
+            danger
+            selected={emailFilter === "failed"}
+            onClick={() => setEmailFilter(emailFilter === "failed" ? null : "failed")}
+          />
+        </div>
+        {emailFilter && (
+          <div className="overflow-hidden rounded-xl border border-border bg-card">
+            <div className="border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium uppercase text-muted-foreground">
+              {emailFilter} emails ({filteredEmails.length})
+            </div>
+            {filteredEmails.length === 0 ? (
+              <div className="p-6 text-center text-sm text-muted-foreground">No {emailFilter} emails.</div>
+            ) : (
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
+                <tr>
+                  <th className="p-3">Kind</th>
+                  <th className="p-3">To</th>
+                  <th className="p-3">{emailFilter === "sent" ? "Sent at" : "Scheduled for"}</th>
+                  <th className="p-3">Attempts</th>
+                  {emailFilter === "failed" && <th className="p-3">Error</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {filteredEmails.slice(0, 50).map((j) => (
+                  <tr key={j.id} className="border-b border-border/60 last:border-0">
+                    <td className="p-3">{j.kind}</td>
+                    <td className="p-3 text-muted-foreground">{j.to_email}</td>
+                    <td className="p-3 text-muted-foreground">
+                      {new Date(emailFilter === "sent" ? j.sent_at! : j.send_at).toLocaleString()}
+                    </td>
+                    <td className="p-3">{j.attempts}</td>
+                    {emailFilter === "failed" && (
+                      <td className="max-w-[320px] truncate p-3 text-destructive" title={j.error ?? ""}>{j.error}</td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            </div>
+            )}
+          </div>
+        )}
+
+        <NurtureSettings />
+        </>
+      )}
+
+      {tab === "whatsapp" && (
+        <>
+        <WhatsAppSettings />
+        </>
+      )}
+
+      {tab === "settings" && (
+        <>
+        {/* Pricing + referral program settings */}
+        <AdminSettings />
+        </>
+      )}
+
     </div>
   );
 }
@@ -854,7 +917,6 @@ function AdminSettings() {
         </Button>
       </div>
 
-      <NurtureSettings />
       <ContactLinksSettings />
       <MarketingPixelSettings />
 

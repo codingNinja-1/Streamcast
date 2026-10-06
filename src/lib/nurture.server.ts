@@ -1,7 +1,8 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { sendSmtpMail } from "@/lib/smtp";
-import { NURTURE_SENDER, nurtureVars, renderNurtureEmail, type NurtureTemplate } from "@/lib/nurture-emails";
+import { NURTURE_SENDER, nurtureVars, renderNurtureEmail, whatsappTemplateData, type NurtureTemplate } from "@/lib/nurture-emails";
+import { sendWhatsAppTemplate, termiiConfigured } from "@/lib/termii.server";
 
 // Follow-up emails to hosts who signed up but aren't on Pro. Called from the
 // tick hook. Each run sends at most one step per user: the next unsent step
@@ -110,12 +111,15 @@ export async function runNurture(origin: string) {
   if (!templates.length) return { ok: true, skipped: "no templates" };
 
   // Exclusions: Pro, admins, unsubscribed.
-  const [{ data: subs }, { data: roles }, { data: opts }, { data: sends }] = await Promise.all([
+  const [{ data: subs }, { data: roles }, { data: opts }, { data: sends }, { data: contacts }] = await Promise.all([
     supabaseAdmin.from("subscriptions" as any).select("user_id,status,current_period_end"),
     supabaseAdmin.from("user_roles" as any).select("user_id").eq("role", "admin"),
     supabaseAdmin.from("email_opt_outs" as any).select("user_id"),
     supabaseAdmin.from("nurture_sends" as any).select("user_id,step,sent_at"),
+    supabaseAdmin.from("host_contacts" as any).select("user_id,whatsapp"),
   ]);
+  const whatsappOf = new Map<string, string>(((contacts ?? []) as any[]).map((c) => [c.user_id, c.whatsapp]));
+  const whatsappReady = termiiConfigured();
   const pro = new Set(
     ((subs ?? []) as any[])
       .filter((s) => ["active", "non_renewing"].includes(s.status) && (!s.current_period_end || new Date(s.current_period_end) > now))
@@ -133,6 +137,7 @@ export async function runNurture(origin: string) {
 
   let sent = 0;
   let failed = 0;
+  let whatsappSent = 0;
   for (let page = 1; page <= 50 && sent < MAX_PER_RUN; page++) {
     const { data: res, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage: 200 });
     if (error) throw new Error(error.message);
@@ -161,8 +166,18 @@ export async function runNurture(origin: string) {
 
       const vars = nurtureVars({ origin, priceNaira: cfg.pro_price_naira, firstName: firstNameOf(u.user_metadata) });
       const result = await sendTemplate(next, u.email, u.id, vars, origin);
-      if (result.ok) sent++;
-      else {
+      if (result.ok) {
+        sent++;
+        // WhatsApp alongside the email, when the step has an approved template.
+        const number = whatsappOf.get(u.id);
+        if (next.whatsapp_template_id && number && whatsappReady) {
+          const wa = await sendWhatsAppTemplate({ to: number, templateId: next.whatsapp_template_id, data: whatsappTemplateData(next, vars) });
+          await supabaseAdmin.from("nurture_sends" as any)
+            .update({ whatsapp_status: wa.ok ? "sent" : wa.error.slice(0, 300) })
+            .eq("user_id", u.id).eq("step", next.step);
+          if (wa.ok) whatsappSent++;
+        }
+      } else {
         // Release the claim so the step is retried on a later run.
         failed++;
         console.error("[nurture] send failed", u.id, next.step, result.error);
@@ -171,5 +186,5 @@ export async function runNurture(origin: string) {
     }
     if (res.users.length < 200) break;
   }
-  return { ok: true, sent, failed };
+  return { ok: true, sent, failed, whatsappSent };
 }

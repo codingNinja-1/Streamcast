@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp, Settings, Gift, Megaphone, Trash2, LifeBuoy, Target, Newspaper } from "lucide-react";
+import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp, Settings, Gift, Megaphone, Trash2, LifeBuoy, Target, Newspaper, MailCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -14,6 +14,8 @@ import { Switch } from "@/components/ui/switch";
 import { getBillingOverview } from "@/lib/admin-billing.functions";
 import { getAdminUsers, getReferralAudit } from "@/lib/admin-users.functions";
 import { adminEndWebinarSession, adminDeleteWebinar } from "@/lib/admin-webinars.functions";
+import { sendNurtureTestEmails } from "@/lib/nurture.functions";
+import { nurtureOutline } from "@/lib/nurture-emails";
 import { toast } from "sonner";
 
 function naira(kobo: number) {
@@ -714,6 +716,87 @@ function ContactLinksSettings() {
   );
 }
 
+// Follow-up emails to hosts who signed up but aren't on Pro. The sequence
+// itself lives in src/lib/nurture-emails.ts; the tick job sends it.
+function NurtureSettings() {
+  const qc = useQueryClient();
+  const cfg = useAppConfig();
+  const sendTests = useServerFn(sendNurtureTestEmails);
+  const outline = nurtureOutline();
+
+  const { data: stats } = useQuery({
+    queryKey: ["nurture-stats"],
+    queryFn: async () => {
+      const [{ data: sends }, { count: optOuts }] = await Promise.all([
+        supabase.from("nurture_sends" as any).select("step"),
+        supabase.from("email_opt_outs" as any).select("user_id", { count: "exact", head: true }),
+      ]);
+      const perStep = new Map<number, number>();
+      for (const r of (sends ?? []) as unknown as { step: number }[]) perStep.set(r.step, (perStep.get(r.step) ?? 0) + 1);
+      return { perStep, optOuts: optOuts ?? 0 };
+    },
+    refetchInterval: 60_000,
+  });
+
+  const toggle = useMutation({
+    mutationFn: async (enabled: boolean) => {
+      const { error } = await supabase.rpc("update_nurture_enabled" as any, { _enabled: enabled });
+      if (error) throw error;
+    },
+    onSuccess: (_, enabled) => {
+      toast.success(enabled ? "Follow-up emails are on" : "Follow-up emails are off");
+      qc.invalidateQueries({ queryKey: ["app-config"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const test = useMutation({
+    mutationFn: async () => {
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) throw new Error("Sign in again to send a test.");
+      return sendTests({ data: { accessToken } });
+    },
+    onSuccess: (r) => toast.success(`Sent ${r.sent} test emails to ${r.to}`),
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <div className="rounded-xl border border-border bg-card p-5 shadow-card md:col-span-2">
+      <div className="mb-1 flex items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 text-lg font-semibold"><MailCheck className="h-4 w-4" /> Follow-up emails</h2>
+        <Switch
+          checked={cfg.nurture_enabled}
+          disabled={toggle.isPending}
+          onCheckedChange={(v) => {
+            if (v && !confirm("Start emailing everyone on the Free plan? Existing free users get the first email within the next few hours.")) return;
+            toggle.mutate(v);
+          }}
+        />
+      </div>
+      <p className="mb-4 text-xs text-muted-foreground">
+        A five-email sequence to hosts who signed up but aren't on Pro. It stops when they upgrade or unsubscribe. Sent between 9am and 8pm Lagos time.
+        People who signed up before it was switched on start from the first email.
+      </p>
+      <ol className="divide-y divide-border rounded-lg border border-border">
+        {outline.map((s) => (
+          <li key={s.step} className="flex items-center gap-3 px-3 py-2.5 text-sm">
+            <span className="w-14 shrink-0 text-xs text-muted-foreground">Day {s.day}</span>
+            <span className="min-w-0 flex-1 truncate">{s.subject}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{stats?.perStep.get(s.step) ?? 0} sent</span>
+          </li>
+        ))}
+      </ol>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Button size="sm" variant="outline" onClick={() => test.mutate()} disabled={test.isPending}>
+          {test.isPending ? "Sending…" : "Send me all 5 as a test"}
+        </Button>
+        <span className="text-xs text-muted-foreground">{stats?.optOuts ?? 0} unsubscribed</span>
+      </div>
+    </div>
+  );
+}
+
 // Convo's own ad pixels: PageView on the homepage and login, CompleteRegistration
 // on signup, Purchase on a Pro payment. Separate from hosts' per-webinar pixels.
 function MarketingPixelSettings() {
@@ -846,6 +929,7 @@ function AdminSettings() {
         </Button>
       </div>
 
+      <NurtureSettings />
       <ContactLinksSettings />
       <MarketingPixelSettings />
 

@@ -23,6 +23,7 @@ import { Route as AppDashboardBillingRouteImport } from './routes/_app.dashboard
 import { Route as AppDashboardContactRouteImport } from './routes/_app.dashboard.contact'
 import { Route as AppDashboardEmailsRouteImport } from './routes/_app.dashboard.emails'
 import { Route as AppDashboardNewRouteImport } from './routes/_app.dashboard.new'
+import { Route as ApiPublicUnsubscribeRouteImport } from './routes/api/public/unsubscribe'
 import { Route as WSlugEmbedRouteImport } from './routes/w.$slug.embed'
 import { Route as WSlugLiveRouteImport } from './routes/w.$slug.live'
 import { Route as WSlugReplayRouteImport } from './routes/w.$slug.replay'
@@ -105,6 +106,11 @@ const AppDashboardNewRoute = AppDashboardNewRouteImport.update({
   path: '/dashboard/new',
   getParentRoute: () => AppRoute,
 } as any)
+const ApiPublicUnsubscribeRoute = ApiPublicUnsubscribeRouteImport.update({
+  id: '/api/public/unsubscribe',
+  path: '/api/public/unsubscribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WSlugEmbedRoute = WSlugEmbedRouteImport.update({
   id: '/embed',
   path: '/embed',
@@ -182,6 +188,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/contact': typeof AppDashboardContactRoute
   '/dashboard/emails': typeof AppDashboardEmailsRoute
   '/dashboard/new': typeof AppDashboardNewRoute
+  '/api/public/unsubscribe': typeof ApiPublicUnsubscribeRoute
   '/w/$slug/embed': typeof WSlugEmbedRoute
   '/w/$slug/live': typeof WSlugLiveRoute
   '/w/$slug/replay': typeof WSlugReplayRoute
@@ -209,6 +216,7 @@ export interface FileRoutesByTo {
   '/dashboard/contact': typeof AppDashboardContactRoute
   '/dashboard/emails': typeof AppDashboardEmailsRoute
   '/dashboard/new': typeof AppDashboardNewRoute
+  '/api/public/unsubscribe': typeof ApiPublicUnsubscribeRoute
   '/w/$slug/embed': typeof WSlugEmbedRoute
   '/w/$slug/live': typeof WSlugLiveRoute
   '/w/$slug/replay': typeof WSlugReplayRoute
@@ -238,6 +246,7 @@ export interface FileRoutesById {
   '/_app/dashboard/contact': typeof AppDashboardContactRoute
   '/_app/dashboard/emails': typeof AppDashboardEmailsRoute
   '/_app/dashboard/new': typeof AppDashboardNewRoute
+  '/api/public/unsubscribe': typeof ApiPublicUnsubscribeRoute
   '/w/$slug/embed': typeof WSlugEmbedRoute
   '/w/$slug/live': typeof WSlugLiveRoute
   '/w/$slug/replay': typeof WSlugReplayRoute
@@ -267,6 +276,7 @@ export interface FileRouteTypes {
     | '/dashboard/contact'
     | '/dashboard/emails'
     | '/dashboard/new'
+    | '/api/public/unsubscribe'
     | '/w/$slug/embed'
     | '/w/$slug/live'
     | '/w/$slug/replay'
@@ -294,6 +304,7 @@ export interface FileRouteTypes {
     | '/dashboard/contact'
     | '/dashboard/emails'
     | '/dashboard/new'
+    | '/api/public/unsubscribe'
     | '/w/$slug/embed'
     | '/w/$slug/live'
     | '/w/$slug/replay'
@@ -322,6 +333,7 @@ export interface FileRouteTypes {
     | '/_app/dashboard/contact'
     | '/_app/dashboard/emails'
     | '/_app/dashboard/new'
+    | '/api/public/unsubscribe'
     | '/w/$slug/embed'
     | '/w/$slug/live'
     | '/w/$slug/replay'
@@ -346,6 +358,7 @@ export interface RootRouteChildren {
   BlogSlugRoute: typeof BlogSlugRoute
   WSlugRoute: typeof WSlugRouteWithChildren
   BlogIndexRoute: typeof BlogIndexRoute
+  ApiPublicUnsubscribeRoute: typeof ApiPublicUnsubscribeRoute
   ApiPublicHooksEmailDispatcherRoute: typeof ApiPublicHooksEmailDispatcherRoute
   ApiPublicHooksPaystackRoute: typeof ApiPublicHooksPaystackRoute
   ApiPublicHooksSchedulerRoute: typeof ApiPublicHooksSchedulerRoute
@@ -451,6 +464,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/dashboard/new'
       preLoaderRoute: typeof AppDashboardNewRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/api/public/unsubscribe': {
+      id: '/api/public/unsubscribe'
+      path: '/api/public/unsubscribe'
+      fullPath: '/api/public/unsubscribe'
+      preLoaderRoute: typeof ApiPublicUnsubscribeRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/w/$slug/embed': {
       id: '/w/$slug/embed'
@@ -604,6 +624,7 @@ const rootRouteChildren: RootRouteChildren = {
   BlogSlugRoute: BlogSlugRoute,
   WSlugRoute: WSlugRouteWithChildren,
   BlogIndexRoute: BlogIndexRoute,
+  ApiPublicUnsubscribeRoute: ApiPublicUnsubscribeRoute,
   ApiPublicHooksEmailDispatcherRoute: ApiPublicHooksEmailDispatcherRoute,
   ApiPublicHooksPaystackRoute: ApiPublicHooksPaystackRoute,
   ApiPublicHooksSchedulerRoute: ApiPublicHooksSchedulerRoute,

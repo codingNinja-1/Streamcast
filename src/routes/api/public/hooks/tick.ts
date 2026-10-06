@@ -5,6 +5,7 @@ import { runRecordingCleanup } from "@/lib/recording-cleanup.functions";
 import { runTranscriptHarvest } from "@/lib/mux.functions";
 import { runAdminNotifications } from "@/lib/admin-notify";
 import { runTransferRenewals } from "@/lib/pro-transfer.server";
+import { runNurture } from "@/lib/nurture.server";
 
 // Single combined endpoint for Node hosts without a native cron trigger
 // (e.g. Render) — point one external pinger (cron-job.org, etc.) at this
@@ -26,15 +27,16 @@ async function handleTick(request: Request) {
   // total time is ~the slowest task, not the sum — the sequential version was
   // overrunning the external cron's request timeout. Each is isolated so a slow
   // one can't discard the others' results.
-  const [scheduler, email, cleanup, transcripts, notifications, renewals] = await Promise.all([
+  const [scheduler, email, cleanup, transcripts, notifications, renewals, nurture] = await Promise.all([
     runScheduler().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     runEmailDispatcher(origin).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     runRecordingCleanup().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     runTranscriptHarvest().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     runAdminNotifications().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
     runTransferRenewals(origin).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
+    runNurture(origin).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
   ]);
-  return Response.json({ ok: true, scheduler, email, cleanup, transcripts, notifications, renewals });
+  return Response.json({ ok: true, scheduler, email, cleanup, transcripts, notifications, renewals, nurture });
 }
 
 export const Route = createFileRoute("/api/public/hooks/tick")({

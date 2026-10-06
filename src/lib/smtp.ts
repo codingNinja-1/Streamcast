@@ -57,7 +57,7 @@ export function htmlToText(html: string): string {
     .trim();
 }
 
-export async function sendSmtpMail(opts: { to: string; subject: string; html: string }): Promise<{ ok: boolean; error?: string }> {
+export async function sendSmtpMail(opts: { to: string; subject: string; html: string; headers?: Record<string, string> }): Promise<{ ok: boolean; error?: string }> {
   const config = getSmtpConfigFromEnv();
   if (!config) {
     return { ok: false, error: "Email delivery not configured (missing SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASSWORD/SMTP_FROM)" };
@@ -71,6 +71,7 @@ export async function sendSmtpMail(opts: { to: string; subject: string; html: st
       subject: opts.subject,
       html: opts.html,
       text: htmlToText(opts.html),
+      headers: opts.headers,
     });
     return { ok: true };
   } catch (e) {

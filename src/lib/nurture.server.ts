@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { sendSmtpMail } from "@/lib/smtp";
-import { NURTURE_STEPS, renderNurtureEmail, type NurtureContext } from "@/lib/nurture-emails";
+import { nurtureVars, renderNurtureEmail, type NurtureTemplate } from "@/lib/nurture-emails";
 
 // Follow-up emails to hosts who signed up but aren't on Pro. Called from the
 // tick hook. Each run sends at most one step per user: the next unsent step
@@ -42,35 +42,27 @@ export async function optOut(userId: string) {
 
 // ---- Content ----------------------------------------------------------------
 
-function naira(n: number) {
-  return `₦${n.toLocaleString("en-NG", { maximumFractionDigits: 0 })}`;
-}
-
 function firstNameOf(meta: Record<string, unknown> | undefined) {
   const full = (meta?.full_name ?? meta?.display_name ?? meta?.name) as string | undefined;
   const first = full?.trim().split(/\s+/)[0];
   return first && first.length <= 30 ? first : null;
 }
 
-function buildContext(origin: string, priceNaira: number, firstName: string | null, hasWebinar: boolean): NurtureContext {
-  return {
-    firstName,
-    hasWebinar,
-    price: naira(priceNaira),
-    annualPrice: naira(priceNaira * 10),
-    twelveMonths: naira(priceNaira * 12),
-    links: {
-      billing: `${origin}/dashboard/billing`,
-      newWebinar: `${origin}/dashboard/new`,
-      guide: `${origin}/blog/run-your-first-automated-webinar`,
-    },
-  };
+// Templates in send order (by day, then step).
+async function loadTemplates(): Promise<NurtureTemplate[]> {
+  const { data, error } = await supabaseAdmin.from("nurture_templates" as any).select("*").order("day").order("step");
+  if (error) throw new Error(error.message);
+  return (data ?? []) as unknown as NurtureTemplate[];
 }
 
-async function sendStep(step: number, to: string, userId: string, ctx: NurtureContext, origin: string, subjectPrefix = "") {
-  const def = NURTURE_STEPS.find((s) => s.step === step)!;
+async function loadPrice() {
+  const { data } = await supabaseAdmin.from("app_config" as any).select("pro_price_naira").eq("id", true).maybeSingle();
+  return (data as { pro_price_naira?: number } | null)?.pro_price_naira ?? 7000;
+}
+
+async function sendTemplate(t: NurtureTemplate, to: string, userId: string, vars: Record<string, string>, origin: string, subjectPrefix = "") {
   const unsub = unsubscribeUrl(origin, userId);
-  const { subject, html } = renderNurtureEmail(def.build(ctx), { firstName: ctx.firstName, origin, unsubscribeUrl: unsub });
+  const { subject, html } = renderNurtureEmail(t, { vars, origin, unsubscribeUrl: unsub });
   return sendSmtpMail({
     to,
     subject: subjectPrefix + subject,
@@ -82,15 +74,15 @@ async function sendStep(step: number, to: string, userId: string, ctx: NurtureCo
   });
 }
 
-// Sends every step to one address (an admin's), labelled as a test. The
-// unsubscribe link in a test points at the admin's own account.
-export async function sendNurtureTests(opts: { to: string; userId: string; firstName: string | null; origin: string }) {
-  const { data: cfg } = await supabaseAdmin.from("app_config" as any).select("pro_price_naira").eq("id", true).maybeSingle();
-  const price = (cfg as { pro_price_naira?: number } | null)?.pro_price_naira ?? 7000;
+// Sends the sequence (or one step of it) to one address, an admin's, labelled
+// as a test. The unsubscribe link in a test points at the admin's own account.
+export async function sendNurtureTests(opts: { to: string; userId: string; firstName: string | null; origin: string; step?: number }) {
+  const [templates, price] = await Promise.all([loadTemplates(), loadPrice()]);
+  const vars = nurtureVars({ origin: opts.origin, priceNaira: price, firstName: opts.firstName });
   const results = [];
-  for (const s of NURTURE_STEPS) {
-    const ctx = buildContext(opts.origin, price, opts.firstName, false);
-    results.push(await sendStep(s.step, opts.to, opts.userId, ctx, opts.origin, `[Test ${s.step}/${NURTURE_STEPS.length}] `));
+  for (const [i, t] of templates.entries()) {
+    if (opts.step && t.step !== opts.step) continue;
+    results.push(await sendTemplate(t, opts.to, opts.userId, vars, opts.origin, `[Test ${i + 1}/${templates.length}] `));
   }
   return results;
 }
@@ -113,14 +105,15 @@ export async function runNurture(origin: string) {
   if (hourWat < SEND_HOURS_WAT.from || hourWat >= SEND_HOURS_WAT.to) return { ok: true, skipped: "outside send hours" };
 
   const startedAt = new Date(cfg.nurture_started_at).getTime();
+  const templates = await loadTemplates();
+  if (!templates.length) return { ok: true, skipped: "no templates" };
 
   // Exclusions: Pro, admins, unsubscribed.
-  const [{ data: subs }, { data: roles }, { data: opts }, { data: sends }, { data: wins }] = await Promise.all([
+  const [{ data: subs }, { data: roles }, { data: opts }, { data: sends }] = await Promise.all([
     supabaseAdmin.from("subscriptions" as any).select("user_id,status,current_period_end"),
     supabaseAdmin.from("user_roles" as any).select("user_id").eq("role", "admin"),
     supabaseAdmin.from("email_opt_outs" as any).select("user_id"),
     supabaseAdmin.from("nurture_sends" as any).select("user_id,step,sent_at"),
-    supabaseAdmin.from("webinars").select("host_id"),
   ]);
   const pro = new Set(
     ((subs ?? []) as any[])
@@ -129,7 +122,6 @@ export async function runNurture(origin: string) {
   );
   const admins = new Set(((roles ?? []) as any[]).map((r) => r.user_id as string));
   const optedOut = new Set(((opts ?? []) as any[]).map((r) => r.user_id as string));
-  const hosts = new Set(((wins ?? []) as any[]).map((w) => w.host_id as string));
   const history = new Map<string, { steps: Set<number>; last: number }>();
   for (const s of (sends ?? []) as any[]) {
     const h = history.get(s.user_id) ?? { steps: new Set<number>(), last: 0 };
@@ -156,7 +148,7 @@ export async function runNurture(origin: string) {
       const daysIn = (now.getTime() - anchor) / DAY_MS;
       const h = history.get(u.id);
       if (h && now.getTime() - h.last < MIN_GAP_DAYS * DAY_MS) continue;
-      const next = NURTURE_STEPS.find((s) => !h?.steps.has(s.step));
+      const next = templates.find((t) => !h?.steps.has(t.step));
       if (!next || daysIn < next.day) continue;
 
       // Claim the step first so an overlapping run can't send it twice.
@@ -166,8 +158,8 @@ export async function runNurture(origin: string) {
         .select("user_id");
       if (!Array.isArray(claimed) || claimed.length === 0) continue;
 
-      const ctx = buildContext(origin, cfg.pro_price_naira, firstNameOf(u.user_metadata), hosts.has(u.id));
-      const result = await sendStep(next.step, u.email, u.id, ctx, origin);
+      const vars = nurtureVars({ origin, priceNaira: cfg.pro_price_naira, firstName: firstNameOf(u.user_metadata) });
+      const result = await sendTemplate(next, u.email, u.id, vars, origin);
       if (result.ok) sent++;
       else {
         // Release the claim so the step is retried on a later run.

@@ -20,10 +20,10 @@ async function assertAdmin(accessToken: string) {
   return userId;
 }
 
-// Sends every follow-up email to the calling admin, so the sequence can be
-// checked in a real inbox before it's switched on.
+// Sends the follow-up emails (or one of them) to the calling admin, so they
+// can be checked in a real inbox.
 export const sendNurtureTestEmails = createServerFn({ method: "POST" })
-  .inputValidator(z.object({ accessToken: z.string().min(1) }).parse)
+  .inputValidator(z.object({ accessToken: z.string().min(1), step: z.number().int().positive().optional() }).parse)
   .handler(async ({ data }) => {
     const userId = await assertAdmin(data.accessToken);
     const { data: res } = await supabaseAdmin.auth.admin.getUserById(userId);
@@ -33,7 +33,7 @@ export const sendNurtureTestEmails = createServerFn({ method: "POST" })
     const firstName = (meta?.full_name ?? meta?.display_name ?? meta?.name ?? "").trim().split(/\s+/)[0] || null;
     const url = new URL(getRequest().url);
     const origin = process.env.PUBLIC_ORIGIN ?? `${url.protocol}//${url.host}`;
-    const results = await sendNurtureTests({ to: email, userId, firstName, origin });
+    const results = await sendNurtureTests({ to: email, userId, firstName, origin, step: data.step });
     const failed = results.filter((r) => !r.ok);
     if (failed.length) throw new Error(failed[0].error ?? "Some test emails failed to send.");
     return { sent: results.length, to: email };

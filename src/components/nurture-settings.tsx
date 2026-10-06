@@ -191,7 +191,7 @@ function TemplateEditor({ template, priceNaira, onSaved, onTest, testing }: {
           <label className="text-xs font-medium text-muted-foreground" htmlFor={`n-body-${template.step}`}>Email body <span className="font-normal">· a greeting with their first name is added at the top</span></label>
           <Textarea id={`n-body-${template.step}`} ref={bodyRef} value={form.body} onChange={(e) => set("body", e.target.value)} rows={16} className="mt-1.5 font-mono text-sm leading-relaxed md:text-sm" />
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-            Blank line = new paragraph · <code>- </code> at the start of a line = bullet · <code>**bold**</code> · <code>[link text](https://…)</code>
+            Blank line = new paragraph · <code>- </code> at the start of a line = bullet · <code>**bold**</code> · <code>[link text](https://…)</code> · a paragraph starting <code>P.S.</code> goes after the sign-off
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {PLACEHOLDERS.map((p) => (

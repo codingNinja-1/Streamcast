@@ -1,5 +1,5 @@
 import { Link, Outlet, useNavigate, useLocation } from "@tanstack/react-router";
-import { LayoutDashboard, Plus, LogOut, Mail, ShieldCheck, CreditCard, X, Info, AlertTriangle, CheckCircle2, Bell, UserPlus, CreditCard as CreditCardIcon, Users, Megaphone, LifeBuoy, Newspaper } from "lucide-react";
+import { LayoutDashboard, Plus, LogOut, Mail, ShieldCheck, CreditCard, X, Info, AlertTriangle, CheckCircle2, Bell, UserPlus, CreditCard as CreditCardIcon, Users, Megaphone, LifeBuoy, Newspaper, SquarePen } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -70,8 +70,9 @@ export function AppShell() {
           <NavItem to="/dashboard/emails" icon={<Mail className="h-4 w-4" />} label="Email log" />
           <NavItem to="/dashboard/billing" icon={<CreditCard className="h-4 w-4" />} label="Billing" />
           <NavItem to="/dashboard/contact" icon={<LifeBuoy className="h-4 w-4" />} label="Contact us" />
+          <NavItem to="/blog" icon={<Newspaper className="h-4 w-4" />} label="Blog" />
           {isAdmin && <NavItem to="/dashboard/admin" icon={<ShieldCheck className="h-4 w-4" />} label="Admin" />}
-          {isAdmin && <NavItem to="/dashboard/blog" icon={<Newspaper className="h-4 w-4" />} label="Blog" />}
+          {isAdmin && <NavItem to="/dashboard/blog" icon={<SquarePen className="h-4 w-4" />} label="Manage blog" />}
         </nav>
         <Button variant="ghost" className="justify-start gap-2 text-muted-foreground" onClick={signOut}>
           <LogOut className="h-4 w-4" /> Sign out
@@ -84,6 +85,9 @@ export function AppShell() {
           <Logo size={24} />
         </Link>
         <div className="flex items-center gap-1">
+          <Link to="/blog" aria-label="Blog" className="grid h-9 w-9 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
+            <Newspaper className="h-4 w-4" />
+          </Link>
           <NotificationCenter />
           <Button variant="ghost" size="sm" className="gap-1.5 text-muted-foreground" onClick={signOut}>
             <LogOut className="h-4 w-4" />

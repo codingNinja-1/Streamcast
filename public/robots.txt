@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /dashboard
+
+Sitemap: https://everconvo.com/sitemap.xml

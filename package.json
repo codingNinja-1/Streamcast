@@ -66,6 +66,7 @@
     "livekit-server-sdk": "^2.15.2",
     "lucide-react": "^0.575.0",
     "mammoth": "^1.12.0",
+    "marked": "^18.1.0",
     "nodemailer": "^9.0.3",
     "pdf-parse": "^2.4.5",
     "react": "^19.2.0",

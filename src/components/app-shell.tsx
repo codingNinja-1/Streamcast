@@ -1,5 +1,5 @@
 import { Link, Outlet, useNavigate, useLocation } from "@tanstack/react-router";
-import { LayoutDashboard, Plus, LogOut, Mail, ShieldCheck, CreditCard, X, Info, AlertTriangle, CheckCircle2, Bell, UserPlus, CreditCard as CreditCardIcon, Users, Megaphone, LifeBuoy } from "lucide-react";
+import { LayoutDashboard, Plus, LogOut, Mail, ShieldCheck, CreditCard, X, Info, AlertTriangle, CheckCircle2, Bell, UserPlus, CreditCard as CreditCardIcon, Users, Megaphone, LifeBuoy, Newspaper } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -71,6 +71,7 @@ export function AppShell() {
           <NavItem to="/dashboard/billing" icon={<CreditCard className="h-4 w-4" />} label="Billing" />
           <NavItem to="/dashboard/contact" icon={<LifeBuoy className="h-4 w-4" />} label="Contact us" />
           {isAdmin && <NavItem to="/dashboard/admin" icon={<ShieldCheck className="h-4 w-4" />} label="Admin" />}
+          {isAdmin && <NavItem to="/dashboard/blog" icon={<Newspaper className="h-4 w-4" />} label="Blog" />}
         </nav>
         <Button variant="ghost" className="justify-start gap-2 text-muted-foreground" onClick={signOut}>
           <LogOut className="h-4 w-4" /> Sign out

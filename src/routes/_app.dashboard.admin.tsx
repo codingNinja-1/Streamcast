@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp, Settings, Gift, Megaphone, Trash2, LifeBuoy, Target } from "lucide-react";
+import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp, Settings, Gift, Megaphone, Trash2, LifeBuoy, Target, Newspaper } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -248,9 +248,12 @@ function AdminPage() {
 
   return (
     <div className="mx-auto max-w-6xl p-6 md:p-10">
-      <div className="mb-8">
-        <h1 className="text-3xl font-semibold tracking-tight">Admin</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Platform-wide view across all hosts.</p>
+      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight">Admin</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Platform-wide view across all hosts.</p>
+        </div>
+        <Link to="/dashboard/blog"><Button variant="outline" size="sm" className="gap-1.5"><Newspaper className="h-4 w-4" /> Blog posts</Button></Link>
       </div>
 
       {/* Stats */}

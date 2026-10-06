@@ -13,6 +13,9 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as BlogIndexRouteImport } from './routes/blog.index'
+import { Route as BlogSlugRouteImport } from './routes/blog.$slug'
 import { Route as WSlugRouteImport } from './routes/w.$slug'
 import { Route as AppDashboardIndexRouteImport } from './routes/_app.dashboard.index'
 import { Route as AppDashboardAdminRouteImport } from './routes/_app.dashboard.admin'
@@ -23,6 +26,8 @@ import { Route as AppDashboardNewRouteImport } from './routes/_app.dashboard.new
 import { Route as WSlugEmbedRouteImport } from './routes/w.$slug.embed'
 import { Route as WSlugLiveRouteImport } from './routes/w.$slug.live'
 import { Route as WSlugReplayRouteImport } from './routes/w.$slug.replay'
+import { Route as AppDashboardBlogIndexRouteImport } from './routes/_app.dashboard.blog.index'
+import { Route as AppDashboardBlogIdRouteImport } from './routes/_app.dashboard.blog.$id'
 import { Route as AppDashboardWebinarsIdRouteImport } from './routes/_app.dashboard.webinars.$id'
 import { Route as ApiPublicHooksEmailDispatcherRouteImport } from './routes/api/public/hooks/email-dispatcher'
 import { Route as ApiPublicHooksPaystackRouteImport } from './routes/api/public/hooks/paystack'
@@ -48,6 +53,21 @@ const LoginRoute = LoginRouteImport.update({
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogIndexRoute = BlogIndexRouteImport.update({
+  id: '/blog/',
+  path: '/blog/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BlogSlugRoute = BlogSlugRouteImport.update({
+  id: '/blog/$slug',
+  path: '/blog/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WSlugRoute = WSlugRouteImport.update({
@@ -100,6 +120,16 @@ const WSlugReplayRoute = WSlugReplayRouteImport.update({
   path: '/replay',
   getParentRoute: () => WSlugRoute,
 } as any)
+const AppDashboardBlogIndexRoute = AppDashboardBlogIndexRouteImport.update({
+  id: '/dashboard/blog/',
+  path: '/dashboard/blog/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppDashboardBlogIdRoute = AppDashboardBlogIdRouteImport.update({
+  id: '/dashboard/blog/$id',
+  path: '/dashboard/blog/$id',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppDashboardWebinarsIdRoute = AppDashboardWebinarsIdRouteImport.update({
   id: '/dashboard/webinars/$id',
   path: '/dashboard/webinars/$id',
@@ -143,7 +173,10 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/blog/$slug': typeof BlogSlugRoute
   '/w/$slug': typeof WSlugRouteWithChildren
+  '/blog/': typeof BlogIndexRoute
   '/dashboard/admin': typeof AppDashboardAdminRoute
   '/dashboard/billing': typeof AppDashboardBillingRoute
   '/dashboard/contact': typeof AppDashboardContactRoute
@@ -153,11 +186,13 @@ export interface FileRoutesByFullPath {
   '/w/$slug/live': typeof WSlugLiveRoute
   '/w/$slug/replay': typeof WSlugReplayRoute
   '/dashboard/': typeof AppDashboardIndexRoute
+  '/dashboard/blog/$id': typeof AppDashboardBlogIdRoute
   '/dashboard/webinars/$id': typeof AppDashboardWebinarsIdRouteWithChildren
   '/api/public/hooks/email-dispatcher': typeof ApiPublicHooksEmailDispatcherRoute
   '/api/public/hooks/paystack': typeof ApiPublicHooksPaystackRoute
   '/api/public/hooks/scheduler': typeof ApiPublicHooksSchedulerRoute
   '/api/public/hooks/tick': typeof ApiPublicHooksTickRoute
+  '/dashboard/blog/': typeof AppDashboardBlogIndexRoute
   '/dashboard/webinars/$id/edit': typeof AppDashboardWebinarsIdEditRoute
   '/dashboard/webinars/$id/live': typeof AppDashboardWebinarsIdLiveRoute
 }
@@ -165,7 +200,10 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/blog/$slug': typeof BlogSlugRoute
   '/w/$slug': typeof WSlugRouteWithChildren
+  '/blog': typeof BlogIndexRoute
   '/dashboard/admin': typeof AppDashboardAdminRoute
   '/dashboard/billing': typeof AppDashboardBillingRoute
   '/dashboard/contact': typeof AppDashboardContactRoute
@@ -175,11 +213,13 @@ export interface FileRoutesByTo {
   '/w/$slug/live': typeof WSlugLiveRoute
   '/w/$slug/replay': typeof WSlugReplayRoute
   '/dashboard': typeof AppDashboardIndexRoute
+  '/dashboard/blog/$id': typeof AppDashboardBlogIdRoute
   '/dashboard/webinars/$id': typeof AppDashboardWebinarsIdRouteWithChildren
   '/api/public/hooks/email-dispatcher': typeof ApiPublicHooksEmailDispatcherRoute
   '/api/public/hooks/paystack': typeof ApiPublicHooksPaystackRoute
   '/api/public/hooks/scheduler': typeof ApiPublicHooksSchedulerRoute
   '/api/public/hooks/tick': typeof ApiPublicHooksTickRoute
+  '/dashboard/blog': typeof AppDashboardBlogIndexRoute
   '/dashboard/webinars/$id/edit': typeof AppDashboardWebinarsIdEditRoute
   '/dashboard/webinars/$id/live': typeof AppDashboardWebinarsIdLiveRoute
 }
@@ -189,7 +229,10 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/blog/$slug': typeof BlogSlugRoute
   '/w/$slug': typeof WSlugRouteWithChildren
+  '/blog/': typeof BlogIndexRoute
   '/_app/dashboard/admin': typeof AppDashboardAdminRoute
   '/_app/dashboard/billing': typeof AppDashboardBillingRoute
   '/_app/dashboard/contact': typeof AppDashboardContactRoute
@@ -199,11 +242,13 @@ export interface FileRoutesById {
   '/w/$slug/live': typeof WSlugLiveRoute
   '/w/$slug/replay': typeof WSlugReplayRoute
   '/_app/dashboard/': typeof AppDashboardIndexRoute
+  '/_app/dashboard/blog/$id': typeof AppDashboardBlogIdRoute
   '/_app/dashboard/webinars/$id': typeof AppDashboardWebinarsIdRouteWithChildren
   '/api/public/hooks/email-dispatcher': typeof ApiPublicHooksEmailDispatcherRoute
   '/api/public/hooks/paystack': typeof ApiPublicHooksPaystackRoute
   '/api/public/hooks/scheduler': typeof ApiPublicHooksSchedulerRoute
   '/api/public/hooks/tick': typeof ApiPublicHooksTickRoute
+  '/_app/dashboard/blog/': typeof AppDashboardBlogIndexRoute
   '/_app/dashboard/webinars/$id/edit': typeof AppDashboardWebinarsIdEditRoute
   '/_app/dashboard/webinars/$id/live': typeof AppDashboardWebinarsIdLiveRoute
 }
@@ -213,7 +258,10 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/reset-password'
+    | '/sitemap.xml'
+    | '/blog/$slug'
     | '/w/$slug'
+    | '/blog/'
     | '/dashboard/admin'
     | '/dashboard/billing'
     | '/dashboard/contact'
@@ -223,11 +271,13 @@ export interface FileRouteTypes {
     | '/w/$slug/live'
     | '/w/$slug/replay'
     | '/dashboard/'
+    | '/dashboard/blog/$id'
     | '/dashboard/webinars/$id'
     | '/api/public/hooks/email-dispatcher'
     | '/api/public/hooks/paystack'
     | '/api/public/hooks/scheduler'
     | '/api/public/hooks/tick'
+    | '/dashboard/blog/'
     | '/dashboard/webinars/$id/edit'
     | '/dashboard/webinars/$id/live'
   fileRoutesByTo: FileRoutesByTo
@@ -235,7 +285,10 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/reset-password'
+    | '/sitemap.xml'
+    | '/blog/$slug'
     | '/w/$slug'
+    | '/blog'
     | '/dashboard/admin'
     | '/dashboard/billing'
     | '/dashboard/contact'
@@ -245,11 +298,13 @@ export interface FileRouteTypes {
     | '/w/$slug/live'
     | '/w/$slug/replay'
     | '/dashboard'
+    | '/dashboard/blog/$id'
     | '/dashboard/webinars/$id'
     | '/api/public/hooks/email-dispatcher'
     | '/api/public/hooks/paystack'
     | '/api/public/hooks/scheduler'
     | '/api/public/hooks/tick'
+    | '/dashboard/blog'
     | '/dashboard/webinars/$id/edit'
     | '/dashboard/webinars/$id/live'
   id:
@@ -258,7 +313,10 @@ export interface FileRouteTypes {
     | '/_app'
     | '/login'
     | '/reset-password'
+    | '/sitemap.xml'
+    | '/blog/$slug'
     | '/w/$slug'
+    | '/blog/'
     | '/_app/dashboard/admin'
     | '/_app/dashboard/billing'
     | '/_app/dashboard/contact'
@@ -268,11 +326,13 @@ export interface FileRouteTypes {
     | '/w/$slug/live'
     | '/w/$slug/replay'
     | '/_app/dashboard/'
+    | '/_app/dashboard/blog/$id'
     | '/_app/dashboard/webinars/$id'
     | '/api/public/hooks/email-dispatcher'
     | '/api/public/hooks/paystack'
     | '/api/public/hooks/scheduler'
     | '/api/public/hooks/tick'
+    | '/_app/dashboard/blog/'
     | '/_app/dashboard/webinars/$id/edit'
     | '/_app/dashboard/webinars/$id/live'
   fileRoutesById: FileRoutesById
@@ -282,7 +342,10 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   LoginRoute: typeof LoginRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  BlogSlugRoute: typeof BlogSlugRoute
   WSlugRoute: typeof WSlugRouteWithChildren
+  BlogIndexRoute: typeof BlogIndexRoute
   ApiPublicHooksEmailDispatcherRoute: typeof ApiPublicHooksEmailDispatcherRoute
   ApiPublicHooksPaystackRoute: typeof ApiPublicHooksPaystackRoute
   ApiPublicHooksSchedulerRoute: typeof ApiPublicHooksSchedulerRoute
@@ -317,6 +380,27 @@ declare module '@tanstack/react-router' {
       path: '/reset-password'
       fullPath: '/reset-password'
       preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog/': {
+      id: '/blog/'
+      path: '/blog'
+      fullPath: '/blog/'
+      preLoaderRoute: typeof BlogIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/blog/$slug': {
+      id: '/blog/$slug'
+      path: '/blog/$slug'
+      fullPath: '/blog/$slug'
+      preLoaderRoute: typeof BlogSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/w/$slug': {
@@ -388,6 +472,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/w/$slug/replay'
       preLoaderRoute: typeof WSlugReplayRouteImport
       parentRoute: typeof WSlugRoute
+    }
+    '/_app/dashboard/blog/': {
+      id: '/_app/dashboard/blog/'
+      path: '/dashboard/blog'
+      fullPath: '/dashboard/blog/'
+      preLoaderRoute: typeof AppDashboardBlogIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/dashboard/blog/$id': {
+      id: '/_app/dashboard/blog/$id'
+      path: '/dashboard/blog/$id'
+      fullPath: '/dashboard/blog/$id'
+      preLoaderRoute: typeof AppDashboardBlogIdRouteImport
+      parentRoute: typeof AppRoute
     }
     '/_app/dashboard/webinars/$id': {
       id: '/_app/dashboard/webinars/$id'
@@ -464,7 +562,9 @@ interface AppRouteChildren {
   AppDashboardEmailsRoute: typeof AppDashboardEmailsRoute
   AppDashboardNewRoute: typeof AppDashboardNewRoute
   AppDashboardIndexRoute: typeof AppDashboardIndexRoute
+  AppDashboardBlogIdRoute: typeof AppDashboardBlogIdRoute
   AppDashboardWebinarsIdRoute: typeof AppDashboardWebinarsIdRouteWithChildren
+  AppDashboardBlogIndexRoute: typeof AppDashboardBlogIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -474,7 +574,9 @@ const AppRouteChildren: AppRouteChildren = {
   AppDashboardEmailsRoute: AppDashboardEmailsRoute,
   AppDashboardNewRoute: AppDashboardNewRoute,
   AppDashboardIndexRoute: AppDashboardIndexRoute,
+  AppDashboardBlogIdRoute: AppDashboardBlogIdRoute,
   AppDashboardWebinarsIdRoute: AppDashboardWebinarsIdRouteWithChildren,
+  AppDashboardBlogIndexRoute: AppDashboardBlogIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
@@ -498,7 +600,10 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   LoginRoute: LoginRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  SitemapDotxmlRoute: SitemapDotxmlRoute,
+  BlogSlugRoute: BlogSlugRoute,
   WSlugRoute: WSlugRouteWithChildren,
+  BlogIndexRoute: BlogIndexRoute,
   ApiPublicHooksEmailDispatcherRoute: ApiPublicHooksEmailDispatcherRoute,
   ApiPublicHooksPaystackRoute: ApiPublicHooksPaystackRoute,
   ApiPublicHooksSchedulerRoute: ApiPublicHooksSchedulerRoute,

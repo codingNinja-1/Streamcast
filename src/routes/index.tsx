@@ -46,9 +46,17 @@ function Hero() {
   return (
     <section className="mx-auto grid max-w-6xl items-center gap-12 px-4 pb-20 pt-16 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:pt-24">
       <div>
-        <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-border bg-card/50 px-4 py-1.5 text-xs text-muted-foreground backdrop-blur">
-          <span className="h-1.5 w-1.5 rounded-full bg-live pulse-live" />
-          Automated webinars, built in Nigeria
+        <div className="mb-6 flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card/50 px-4 py-1.5 text-xs text-muted-foreground backdrop-blur">
+            <span className="h-1.5 w-1.5 rounded-full bg-live pulse-live" />
+            Automated webinars, built in Nigeria
+          </div>
+          <Link
+            to="/blog"
+            className="group inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-4 py-1.5 text-xs font-medium text-primary backdrop-blur transition-colors hover:bg-primary/20"
+          >
+            What's new on the blog <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+          </Link>
         </div>
         <h1 className="text-balance text-5xl font-semibold tracking-tight sm:text-6xl">
           Record once.{" "}

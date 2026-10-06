@@ -16,7 +16,6 @@ import { getBillingOverview } from "@/lib/admin-billing.functions";
 import { getAdminUsers, getReferralAudit } from "@/lib/admin-users.functions";
 import { adminEndWebinarSession, adminDeleteWebinar } from "@/lib/admin-webinars.functions";
 import { NurtureSettings } from "@/components/nurture-settings";
-import { WhatsAppSettings } from "@/components/whatsapp-settings";
 import { whatsappLink } from "@/lib/phone";
 import { toast } from "sonner";
 
@@ -30,7 +29,6 @@ const TABS = [
   { key: "users", label: "Users" },
   { key: "webinars", label: "Webinars" },
   { key: "emails", label: "Emails" },
-  { key: "whatsapp", label: "WhatsApp" },
   { key: "settings", label: "Settings" },
 ] as const;
 type AdminTab = (typeof TABS)[number]["key"];
@@ -718,12 +716,6 @@ function AdminPage() {
         )}
 
         <NurtureSettings />
-        </>
-      )}
-
-      {tab === "whatsapp" && (
-        <>
-        <WhatsAppSettings />
         </>
       )}
 

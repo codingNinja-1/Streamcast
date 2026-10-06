@@ -57,7 +57,8 @@ export function htmlToText(html: string): string {
     .trim();
 }
 
-export async function sendSmtpMail(opts: { to: string; subject: string; html: string; headers?: Record<string, string> }): Promise<{ ok: boolean; error?: string }> {
+// fromName overrides the display name in SMTP_FROM; the address stays the same.
+export async function sendSmtpMail(opts: { to: string; subject: string; html: string; headers?: Record<string, string>; fromName?: string }): Promise<{ ok: boolean; error?: string }> {
   const config = getSmtpConfigFromEnv();
   if (!config) {
     return { ok: false, error: "Email delivery not configured (missing SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASSWORD/SMTP_FROM)" };
@@ -65,7 +66,7 @@ export async function sendSmtpMail(opts: { to: string; subject: string; html: st
   try {
     const transporter = getSmtpTransporter(config);
     await transporter.sendMail({
-      from: config.from,
+      from: opts.fromName ? { name: opts.fromName, address: config.from.match(/<([^>]+)>/)?.[1] ?? config.from } : config.from,
       replyTo: config.user,
       to: opts.to,
       subject: opts.subject,

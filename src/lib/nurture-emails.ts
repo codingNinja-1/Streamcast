@@ -12,6 +12,10 @@ export type NurtureTemplate = {
   cta_target: CtaTarget;
 };
 
+// Who the follow-up emails come from and are signed by. A person's name reads
+// as a personal note, which helps them land in Gmail's Primary tab.
+export const NURTURE_SENDER = { name: "Timilehin", fromName: "Timilehin from Convo" };
+
 export const CTA_TARGETS = {
   billing: { label: "Billing page (upgrade to Pro)", path: "/dashboard/billing" },
   new_webinar: { label: "Create a webinar", path: "/dashboard/new" },
@@ -97,7 +101,7 @@ export function renderNurtureEmail(t: NurtureTemplate, opts: { vars: Record<stri
         <table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 24px;"><tr><td style="border-radius:8px;background:#0072E8;">
           <a href="${ctaUrl}" style="display:inline-block;padding:12px 22px;font-size:16px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:8px;">${escapeHtml(fill(t.cta_label, opts.vars))}</a>
         </td></tr></table>
-        <p style="${p}">The Convo team</p>
+        <p style="${p}">${NURTURE_SENDER.name}<br><span style="color:#6B7280;">Convo</span></p>
         ${body.ps}
       </td></tr>
       <tr><td style="padding:16px 0 0;border-top:1px solid #E5E7EB;font-size:12px;line-height:1.6;color:#9CA3AF;">

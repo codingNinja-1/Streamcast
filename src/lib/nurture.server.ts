@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { sendSmtpMail } from "@/lib/smtp";
-import { nurtureVars, renderNurtureEmail, type NurtureTemplate } from "@/lib/nurture-emails";
+import { NURTURE_SENDER, nurtureVars, renderNurtureEmail, type NurtureTemplate } from "@/lib/nurture-emails";
 
 // Follow-up emails to hosts who signed up but aren't on Pro. Called from the
 // tick hook. Each run sends at most one step per user: the next unsent step
@@ -67,6 +67,7 @@ async function sendTemplate(t: NurtureTemplate, to: string, userId: string, vars
     to,
     subject: subjectPrefix + subject,
     html,
+    fromName: NURTURE_SENDER.fromName,
     headers: {
       "List-Unsubscribe": `<${unsub}>, <mailto:hello@everconvo.com?subject=unsubscribe>`,
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",

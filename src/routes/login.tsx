@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
+import { normalizeWhatsapp } from "@/lib/phone";
 import { Logo } from "@/components/brand-logo";
 import { useConvoPixel } from "@/hooks/use-convo-pixel";
 
@@ -54,6 +55,7 @@ function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -69,12 +71,14 @@ function LoginPage() {
     setBusy(true);
     try {
       if (isSignup) {
+        const whatsappE164 = normalizeWhatsapp(whatsapp);
+        if (!whatsappE164) throw new Error("Enter a valid WhatsApp number, like 0803 123 4567. Outside Nigeria, start with your country code (+44…).");
         const { error } = await supabase.auth.signUp({
           email,
           password,
           options: {
             emailRedirectTo: authOrigin() + "/dashboard",
-            data: { display_name: name || email.split("@")[0] },
+            data: { display_name: name || email.split("@")[0], whatsapp: whatsappE164 },
           },
         });
         if (error) throw error;
@@ -158,6 +162,13 @@ function LoginPage() {
               <div className="space-y-1.5">
                 <Label htmlFor="name">Display name</Label>
                 <Input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Jane Doe" />
+              </div>
+            )}
+            {isSignup && (
+              <div className="space-y-1.5">
+                <Label htmlFor="whatsapp">WhatsApp number</Label>
+                <Input id="whatsapp" type="tel" inputMode="tel" autoComplete="tel" required value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="0803 123 4567" />
+                <p className="text-xs text-muted-foreground">So we can reach you about your account and webinars. Reply STOP anytime.</p>
               </div>
             )}
             <div className="space-y-1.5">

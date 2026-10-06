@@ -28,6 +28,7 @@ export type AdminUser = {
   periodEnd: string | null;
   isAdmin: boolean;
   webinarCount: number;
+  whatsapp: string | null;
   createdAt: string;
 };
 
@@ -74,6 +75,10 @@ export const getAdminUsers = createServerFn({ method: "POST" })
     const winCount = new Map<string, number>();
     for (const w of (wins ?? []) as any[]) winCount.set(w.host_id, (winCount.get(w.host_id) ?? 0) + 1);
 
+    // 5. WhatsApp numbers.
+    const { data: contacts } = await supabaseAdmin.from("host_contacts" as any).select("user_id,whatsapp");
+    const waMap = new Map<string, string>(((contacts ?? []) as any[]).map((c) => [c.user_id, c.whatsapp]));
+
     const proStatuses = new Set(["active", "non_renewing"]);
     return authUsers
       .map((u) => {
@@ -89,6 +94,7 @@ export const getAdminUsers = createServerFn({ method: "POST" })
           periodEnd: sub?.periodEnd ?? null,
           isAdmin: adminIds.has(u.id),
           webinarCount: winCount.get(u.id) ?? 0,
+          whatsapp: waMap.get(u.id) ?? null,
           createdAt: u.createdAt,
         };
       })

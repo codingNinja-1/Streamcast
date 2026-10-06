@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Logo } from "@/components/brand-logo";
+import { WhatsAppGate } from "@/components/whatsapp-gate";
 
 export function AppShell() {
   const { user, loading } = useAuth();
@@ -100,6 +101,7 @@ export function AppShell() {
         <BroadcastBanner />
         <Outlet />
       </main>
+      <WhatsAppGate onSignOut={signOut} />
 
       {/* Mobile bottom navigation */}
       <nav className="fixed inset-x-0 bottom-0 z-40 flex border-t border-border bg-background/95 backdrop-blur md:hidden">

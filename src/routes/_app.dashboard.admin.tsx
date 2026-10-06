@@ -15,6 +15,7 @@ import { getBillingOverview } from "@/lib/admin-billing.functions";
 import { getAdminUsers, getReferralAudit } from "@/lib/admin-users.functions";
 import { adminEndWebinarSession, adminDeleteWebinar } from "@/lib/admin-webinars.functions";
 import { NurtureSettings } from "@/components/nurture-settings";
+import { whatsappLink } from "@/lib/phone";
 import { toast } from "sonner";
 
 function naira(kobo: number) {
@@ -451,11 +452,12 @@ function AdminPage() {
             </div>
             <div className="mb-8 overflow-hidden rounded-xl border border-border bg-card">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] text-sm">
+                <table className="w-full min-w-[780px] text-sm">
                   <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
                     <tr>
                       <th className="p-3">Email</th>
                       <th className="p-3">Name</th>
+                      <th className="p-3">WhatsApp</th>
                       <th className="p-3">Plan</th>
                       <th className="p-3">Webinars</th>
                       <th className="p-3">Joined</th>
@@ -463,7 +465,7 @@ function AdminPage() {
                   </thead>
                   <tbody>
                     {shown.length === 0 ? (
-                      <tr><td colSpan={5} className="p-4 text-center text-muted-foreground">{users ? "No users." : "Loading…"}</td></tr>
+                      <tr><td colSpan={6} className="p-4 text-center text-muted-foreground">{users ? "No users." : "Loading…"}</td></tr>
                     ) : shown.map((u) => (
                       <tr key={u.id} className="border-b border-border/50 last:border-0">
                         <td className="p-3">
@@ -471,6 +473,11 @@ function AdminPage() {
                           {u.isAdmin && <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-500">ADMIN</span>}
                         </td>
                         <td className="p-3 text-muted-foreground">{u.displayName || "—"}</td>
+                        <td className="whitespace-nowrap p-3">
+                          {u.whatsapp
+                            ? <a href={whatsappLink(u.whatsapp)} target="_blank" rel="noreferrer" className="text-primary hover:underline">{u.whatsapp}</a>
+                            : <span className="text-muted-foreground">—</span>}
+                        </td>
                         <td className="p-3">
                           {u.plan === "pro" ? (
                             <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-500">Pro</span>

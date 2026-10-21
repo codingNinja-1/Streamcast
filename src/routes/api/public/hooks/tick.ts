@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { runScheduler } from "./scheduler";
 import { runEmailDispatcher } from "./email-dispatcher";
 import { runRecordingCleanup } from "@/lib/recording-cleanup.functions";
@@ -7,11 +8,92 @@ import { runAdminNotifications } from "@/lib/admin-notify";
 import { runTransferRenewals } from "@/lib/pro-transfer.server";
 import { runNurture } from "@/lib/nurture.server";
 
-// Single combined endpoint for Node hosts without a native cron trigger
-// (e.g. Render) — point one external pinger (cron-job.org, etc.) at this
-// every minute. It runs the occurrence scheduler, email dispatcher, and
-// free-tier recording cleanup; the ping itself keeps a free-tier dyno from
-// going to sleep.
+// Single combined endpoint pinged every minute by an external cron
+// (cron-job.org). The pinger only waits ~30s, but on busy minutes (sessions
+// starting → a batch of live_now emails over SMTP) the work takes longer, so
+// the pinger logged "Timeout" even though the work carried on.
+//
+// Now: authenticate, hand the work to the platform's waitUntil, and reply 202
+// immediately. The work keeps running in the background up to the function's
+// maxDuration (60s in vercel.json). A DB lock stops a slow tick overlapping
+// the next one, which previously could pop the same email jobs twice and send
+// duplicate emails.
+
+const LOCK_NAME = "tick";
+// Longer than vercel.json maxDuration (60s), so a tick killed at the limit
+// can't leave the lock free while it is still running.
+const LOCK_TTL_SECONDS = 75;
+// Soft budget: log a warning if the background run gets close to the limit.
+const SOFT_BUDGET_MS = 50_000;
+
+// Vercel exposes waitUntil on a request-scoped context under this symbol
+// (it's what @vercel/functions reads internally) — used directly so no new
+// dependency is needed. On long-lived Node hosts it's absent, and a floating
+// promise is fine there because the process stays up.
+function waitUntil(promise: Promise<unknown>) {
+  const ctx = (globalThis as any)[Symbol.for("@vercel/request-context")]?.get?.();
+  if (ctx?.waitUntil) {
+    ctx.waitUntil(promise);
+  } else {
+    void promise;
+  }
+}
+
+function settle<T>(p: Promise<T>) {
+  return p.catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+}
+
+async function acquireLock(): Promise<boolean> {
+  const { data, error } = await supabaseAdmin.rpc("try_acquire_cron_lock" as any, {
+    _name: LOCK_NAME,
+    _ttl_seconds: LOCK_TTL_SECONDS,
+  });
+  if (error) {
+    // Migration not applied yet → run unlocked rather than stop all automation.
+    console.warn("[tick] lock unavailable, running unlocked:", error.message);
+    return true;
+  }
+  return data === true;
+}
+
+async function releaseLock() {
+  const { error } = await supabaseAdmin.rpc("release_cron_lock" as any, { _name: LOCK_NAME });
+  if (error) console.warn("[tick] lock release failed:", error.message);
+}
+
+async function runTick(origin: string) {
+  const startedAt = Date.now();
+  if (!(await acquireLock())) {
+    console.log("[tick] previous tick still running, skipping this one");
+    return;
+  }
+  const warn = setTimeout(
+    () => console.warn(`[tick] still running after ${SOFT_BUDGET_MS / 1000}s — close to the 60s limit`),
+    SOFT_BUDGET_MS,
+  );
+  try {
+    // Tasks touch different tables, so run concurrently; each is isolated so a
+    // slow or failing one can't discard the others' results.
+    const [scheduler, email, cleanup, transcripts, notifications, renewals, nurture] = await Promise.all([
+      settle(runScheduler()),
+      settle(runEmailDispatcher(origin)),
+      settle(runRecordingCleanup()),
+      settle(runTranscriptHarvest()),
+      settle(runAdminNotifications()),
+      settle(runTransferRenewals(origin)),
+      settle(runNurture(origin)),
+    ]);
+    const result = { scheduler, email, cleanup, transcripts, notifications, renewals, nurture };
+    const ms = Date.now() - startedAt;
+    const failed = Object.entries(result).filter(([, r]) => r && typeof r === "object" && "error" in r);
+    if (failed.length) console.error(`[tick] ${ms}ms, task errors:`, JSON.stringify(Object.fromEntries(failed)));
+    else console.log(`[tick] ok in ${ms}ms`, JSON.stringify(result));
+  } finally {
+    clearTimeout(warn);
+    await releaseLock();
+  }
+}
+
 async function handleTick(request: Request) {
   const url = new URL(request.url);
   const secret = request.headers.get("x-cron-secret") ?? url.searchParams.get("secret");
@@ -20,23 +102,11 @@ async function handleTick(request: Request) {
     return new Response("Unauthorized", { status: 401 });
   }
   // Build email links from the canonical branded domain (PUBLIC_ORIGIN) rather
-  // than whatever host the cron pinger happened to hit, so links are always
-  // https://everconvo.com regardless of which URL triggered the tick.
+  // than whatever host the cron pinger happened to hit.
   const origin = process.env.PUBLIC_ORIGIN ?? `${url.protocol}//${url.host}`;
-  // Run the three tasks concurrently (they touch different tables) so the tick's
-  // total time is ~the slowest task, not the sum — the sequential version was
-  // overrunning the external cron's request timeout. Each is isolated so a slow
-  // one can't discard the others' results.
-  const [scheduler, email, cleanup, transcripts, notifications, renewals, nurture] = await Promise.all([
-    runScheduler().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
-    runEmailDispatcher(origin).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
-    runRecordingCleanup().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
-    runTranscriptHarvest().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
-    runAdminNotifications().catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
-    runTransferRenewals(origin).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
-    runNurture(origin).catch((e) => ({ error: e instanceof Error ? e.message : String(e) })),
-  ]);
-  return Response.json({ ok: true, scheduler, email, cleanup, transcripts, notifications, renewals, nurture });
+
+  waitUntil(runTick(origin).catch((e) => console.error("[tick] crashed:", e)));
+  return Response.json({ ok: true, accepted: true }, { status: 202 });
 }
 
 export const Route = createFileRoute("/api/public/hooks/tick")({

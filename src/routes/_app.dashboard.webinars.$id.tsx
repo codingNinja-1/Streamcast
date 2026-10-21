@@ -7,7 +7,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { StatusBadge, formatScheduled } from "@/components/webinar-status";
+import { formatScheduled } from "@/components/webinar-status";
 import { ShareButton } from "@/components/share-button";
 import { parseYouTubeId } from "@/lib/youtube";
 import { fetchYouTubeDuration } from "@/lib/youtube.functions";
@@ -23,7 +23,12 @@ import { isMetaPixelId, isTikTokPixelId } from "@/lib/pixels";
 import { taggedLink } from "@/lib/traffic-source";
 import { toast } from "sonner";
 
+const TABS = ["showings", "room", "registrants", "emails", "handouts", "promote"] as const;
+type Tab = (typeof TABS)[number];
+
 export const Route = createFileRoute("/_app/dashboard/webinars/$id")({
+  validateSearch: (s: Record<string, unknown>): { tab?: Tab } =>
+    (TABS as readonly string[]).includes(s.tab as string) ? { tab: s.tab as Tab } : {},
   component: WebinarDetail,
 });
 
@@ -1061,9 +1066,237 @@ function EmbedSection({ slug }: { slug: string }) {
   );
 }
 
+// ---------- Showings tab ----------
+
+type Occ = { id: string; starts_at: string; ends_at: string; status: string };
+
+// "EVERY NIGHT · 8:00 PM WAT", "DAILY · 4 SHOWINGS", "WEEKLY · SUN 8:00 PM"
+function scheduleLine(w: any) {
+  const tz: string = w.timezone || "Africa/Lagos";
+  const zone = tz === "Africa/Lagos" ? "WAT" : (new Intl.DateTimeFormat("en", { timeZone: tz, timeZoneName: "short" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value ?? tz);
+  const t12 = (hhmm: string) => {
+    const [h, m] = hhmm.split(":").map(Number);
+    return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+  };
+  if (!w.is_automated) return w.scheduled_at ? formatScheduled(w.scheduled_at).toUpperCase() : "NOT SCHEDULED";
+  const r = w.recurrence ?? {};
+  if ((r.type === "daily" || r.type === "multi") && Array.isArray(r.times)) {
+    if (r.times.length === 1) {
+      const h = Number(String(r.times[0]).split(":")[0]);
+      return `${h >= 17 ? "EVERY NIGHT" : "EVERY DAY"} · ${t12(r.times[0])} ${zone}`;
+    }
+    return `DAILY · ${r.times.length} SHOWINGS · ${zone}`;
+  }
+  if (r.type === "weekly" && Array.isArray(r.slots)) {
+    const days = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+    const first = r.slots.slice(0, 2).map((s: any) => `${days[s.dow]} ${t12(s.time)}`).join(", ");
+    return `WEEKLY · ${first}${r.slots.length > 2 ? ` +${r.slots.length - 2}` : ""} ${zone}`;
+  }
+  return "AUTOMATED";
+}
+
+function thumbnailUrl(w: any): string | null {
+  if (w.mux_playback_id) return `https://image.mux.com/${w.mux_playback_id}/thumbnail.jpg?width=480&time=15`;
+  const yt = w.youtube_url ? parseYouTubeId(w.youtube_url) : null;
+  if (yt) return `https://i.ytimg.com/vi/${yt}/hqdefault.jpg`;
+  return w.cover_url ?? null;
+}
+
+// "TONIGHT" / "TODAY" for today's showings, then the weekday, in the webinar's time zone.
+function dayLabel(iso: string, tz: string) {
+  const fmt = (d: Date, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, ...o }).format(d);
+  const d = new Date(iso);
+  const sameDay = fmt(d, { dateStyle: "short" }) === fmt(new Date(), { dateStyle: "short" });
+  if (sameDay) return Number(fmt(d, { hour: "numeric", hourCycle: "h23" })) >= 17 ? "TONIGHT" : "TODAY";
+  const days = (d.getTime() - Date.now()) / 86_400_000;
+  return days < 6.5 ? fmt(d, { weekday: "short" }).toUpperCase() : fmt(d, { day: "numeric", month: "short" }).toUpperCase();
+}
+
+function WeekStrip({ webinar, registrations }: { webinar: any; registrations: any[] }) {
+  const tz: string = webinar.timezone || "Africa/Lagos";
+  const { data: occs } = useQuery({
+    queryKey: ["week-strip", webinar.id],
+    enabled: !!webinar.is_automated,
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("webinar_occurrences")
+        .select("id,starts_at,ends_at,status")
+        .eq("webinar_id", webinar.id)
+        .in("status", ["live", "scheduled"])
+        .gte("ends_at", new Date().toISOString())
+        .order("starts_at", { ascending: true })
+        .limit(7);
+      return (data ?? []) as Occ[];
+    },
+    refetchInterval: 30_000,
+  });
+  const perOcc = new Map<string, number>();
+  for (const r of registrations) if (r.occurrence_id) perOcc.set(r.occurrence_id, (perOcc.get(r.occurrence_id) ?? 0) + 1);
+
+  const items: (Occ & { count: number })[] = webinar.is_automated
+    ? (occs ?? []).map((o) => ({ ...o, count: perOcc.get(o.id) ?? 0 }))
+    : webinar.scheduled_at
+      ? [{ id: "single", starts_at: webinar.scheduled_at, ends_at: webinar.scheduled_at, status: webinar.status === "live" ? "live" : "scheduled", count: registrations.length }]
+      : [];
+
+  if (!items.length) {
+    return (
+      <p className="rounded-2xl border border-dashed border-border p-6 text-sm text-muted-foreground">
+        {webinar.is_automated ? "No upcoming showings. Check the schedule in Edit." : "No date set yet. Pick one in Edit."}
+      </p>
+    );
+  }
+  const time = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+  return (
+    <div className="-mx-1 overflow-x-auto px-1 pb-1">
+      <div className="relative w-max min-w-full">
+        <div className="absolute left-0 right-0 top-[7px] h-0.5 rounded-full bg-primary/70" />
+        <div className="flex gap-3">
+          {items.map((o) => {
+            const live = o.status === "live";
+            return (
+              <div key={o.id} className="flex w-[148px] shrink-0 flex-col items-center gap-3 md:w-auto md:min-w-[148px] md:flex-1">
+                <span className={`relative z-10 h-4 w-4 rounded-full border-2 ${live ? "border-primary bg-primary ring-4 ring-primary/25" : "border-background bg-muted-foreground/70"}`} />
+                <div className={`w-full rounded-2xl border p-4 ${live ? "border-primary/50 bg-primary/5" : "border-border bg-card/70"}`}>
+                  <div className="font-mono text-[11px] font-semibold tracking-[0.18em] text-muted-foreground">{dayLabel(o.starts_at, tz)}</div>
+                  <div className="mt-2 text-2xl font-bold tracking-tight">{time(o.starts_at)}</div>
+                  {live ? (
+                    <span className="mt-2 inline-block rounded-full bg-live px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-[0.15em] text-live-foreground">● LIVE</span>
+                  ) : (
+                    <div className="mt-1.5 text-sm text-muted-foreground">{o.count} registered</div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// What attendees get around each showing. These run for every webinar; the
+// labels say so, and link to where each is managed.
+function StatusPills({ webinar, onTab }: { webinar: any; onTab: (t: Tab) => void }) {
+  const { data: templates } = useQuery({
+    queryKey: ["host-templates-summary", webinar.host_id],
+    queryFn: async () => {
+      const { data } = await supabase.from("email_templates" as any).select("enabled,trigger").eq("host_id", webinar.host_id);
+      return (data ?? []) as unknown as { enabled: boolean; trigger: string }[];
+    },
+  });
+  const reminders = templates?.length ? templates.filter((t) => t.enabled).length : null;
+  const hasReplay = !!(webinar.mux_playback_id || webinar.youtube_url);
+  const pill = (on: boolean, label: string, detail: string, action?: () => void) => (
+    <button
+      type="button"
+      onClick={action}
+      disabled={!action}
+      className="flex items-center gap-3 rounded-full border border-border bg-card/70 py-2 pl-2 pr-4 text-left transition enabled:hover:border-primary/50"
+    >
+      <span className={`grid h-6 w-10 place-items-center rounded-full ${on ? "bg-primary" : "bg-muted"}`}>
+        <span className={`h-4 w-4 rounded-full bg-white transition ${on ? "translate-x-2" : "-translate-x-2"}`} />
+      </span>
+      <span className="text-sm font-medium">{label}</span>
+      <span className="text-xs text-muted-foreground">{detail}</span>
+    </button>
+  );
+  return (
+    <div className="flex flex-wrap gap-3">
+      {pill(true, "Countdown + LIVE badge", "Always on")}
+      {pill(reminders !== 0, "Reminder emails", reminders == null ? "On" : `${reminders} on`, () => onTab("emails"))}
+      {pill(hasReplay, "Replays for no-shows", hasReplay ? "On" : "Add a video", () => onTab("room"))}
+    </div>
+  );
+}
+
+// Host-only: where tonight's showing is, with the Pay Now moment marked.
+function NowPlaying({ occ, durationMin, payMin, payLabel }: { occ: Occ; durationMin: number; payMin: number | null; payLabel: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const iv = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(iv); }, []);
+  const total = durationMin * 60;
+  const pos = Math.min(total, Math.max(0, (now - new Date(occ.starts_at).getTime()) / 1000));
+  const pct = total ? pos / total : 0;
+  const payPct = payMin != null && payMin * 60 < total ? (payMin * 60) / total : null;
+  const clock = (s: number) => {
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = Math.floor(s % 60);
+    return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+  };
+  return (
+    <div className="rounded-2xl border border-primary/40 bg-primary/5 p-4">
+      <div className="mb-3 flex items-center gap-2">
+        <span className="rounded-full bg-live px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.15em] text-live-foreground">● LIVE</span>
+        <span className="text-sm font-semibold">Now playing</span>
+        <span className="ml-auto font-mono text-xs text-muted-foreground">Only you see this</span>
+      </div>
+      {payPct != null && (
+        <div className="relative mb-1.5 h-4 font-mono text-[11px] tracking-wider text-foreground/80">
+          <span className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${Math.min(0.88, Math.max(0.12, payPct)) * 100}%` }}>
+            {payLabel.toUpperCase()} · {clock(payMin! * 60)}
+          </span>
+        </div>
+      )}
+      <div className="relative h-1.5 rounded-full bg-muted">
+        <div className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{ width: `${pct * 100}%` }} />
+        {payPct != null && <div className="absolute top-1/2 h-3 w-0.5 -translate-y-1/2 rounded bg-foreground/60" style={{ left: `${payPct * 100}%` }} />}
+        <div className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-4 ring-primary/25" style={{ left: `${pct * 100}%` }} />
+      </div>
+      <div className="mt-2 flex justify-between font-mono text-[11px] tabular-nums tracking-wider text-muted-foreground">
+        <span>{clock(pos)}</span>
+        <span>{clock(total)}</span>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Emails tab ----------
+
+function EmailsOverview({ webinarId }: { webinarId: string }) {
+  const { data: jobs } = useQuery({
+    queryKey: ["webinar-email-jobs", webinarId],
+    queryFn: async () => {
+      const { data } = await supabase.from("email_jobs").select("kind,send_at,sent_at,error").eq("webinar_id", webinarId).order("send_at", { ascending: false }).limit(1000);
+      return (data ?? []) as { kind: string; send_at: string; sent_at: string | null; error: string | null }[];
+    },
+    refetchInterval: 60_000,
+  });
+  const byKind = new Map<string, { sent: number; queued: number; failed: number }>();
+  for (const j of jobs ?? []) {
+    const k = byKind.get(j.kind) ?? { sent: 0, queued: 0, failed: 0 };
+    if (j.sent_at) k.sent++; else if (j.error) k.failed++; else k.queued++;
+    byKind.set(j.kind, k);
+  }
+  const label = (k: string) => k.startsWith("custom_") ? k.replace(/^custom_/, "").replace(/_[a-z0-9]+$/, "").replace(/_/g, " ") : k.replace(/_/g, " ");
+  return (
+    <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-base font-semibold">Emails for this webinar</h2>
+        <Link to="/dashboard/emails"><Button variant="outline" size="sm"><Pencil className="mr-1 h-3.5 w-3.5" /> Edit emails or send one</Button></Link>
+      </div>
+      <p className="mb-4 text-xs text-muted-foreground">Confirmation, reminders and follow-ups go out on their own for every registrant. Edit the wording and timing on the Emails page.</p>
+      {!byKind.size ? (
+        <p className="text-sm text-muted-foreground">No emails yet. They start when someone registers.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-xs text-muted-foreground"><th className="pb-2 font-medium">Email</th><th className="pb-2 text-right font-medium">Sent</th><th className="pb-2 text-right font-medium">Waiting</th><th className="pb-2 text-right font-medium">Failed</th></tr></thead>
+            <tbody className="divide-y divide-border">
+              {[...byKind.entries()].map(([k, v]) => (
+                <tr key={k}><td className="py-2 capitalize">{label(k)}</td><td className="py-2 text-right tabular-nums">{v.sent}</td><td className="py-2 text-right tabular-nums">{v.queued}</td><td className={`py-2 text-right tabular-nums ${v.failed ? "text-destructive" : ""}`}>{v.failed}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function WebinarDetail() {
   const { id } = Route.useParams();
+  const { tab = "showings" } = Route.useSearch();
   const navigate = useNavigate();
+  const setTab = (t: Tab) => navigate({ to: "/dashboard/webinars/$id", params: { id }, search: t === "showings" ? {} : { tab: t }, replace: true });
   const matchRoute = useMatchRoute();
   const qc = useQueryClient();
   const { isPro } = useUserPlan();
@@ -1435,192 +1668,138 @@ function WebinarDetail() {
     toast.success(`Exported ${rows.length} registrant${rows.length === 1 ? "" : "s"}.`);
   }
 
+  const thumb = thumbnailUrl(webinar);
+  const liveOcc = (webinar as any).is_automated && nextOccurrence?.status === "live" ? (nextOccurrence as unknown as Occ) : null;
+  const navItems: { key: Tab; label: string; count?: number }[] = [
+    { key: "showings", label: "Showings" },
+    { key: "room", label: "Room" },
+    { key: "registrants", label: "Registrants", count: registrations?.length ?? 0 },
+    { key: "emails", label: "Emails" },
+    { key: "handouts", label: "Handouts" },
+    { key: "promote", label: "Promote" },
+  ];
+
   return (
-    <div className="mx-auto max-w-6xl p-4 md:p-8">
-      <Link to="/dashboard" className="mb-5 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="h-4 w-4" /> Back to webinars
-      </Link>
-
-      {/* Header */}
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="mb-2">
-            <StatusBadge
-              status={(webinar as any)?.is_automated
-                ? (nextOccurrence?.status === "live" ? "live" : "scheduled")
-                : webinar.status}
-              scheduledAt={(webinar as any)?.is_automated && nextOccurrence
-                ? nextOccurrence.starts_at
-                : webinar.scheduled_at}
-            />
-          </div>
-          <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">{webinar.title}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {(webinar as any)?.is_automated ? (
-              nextOccurrence ? (
-                <>
-                  Automated ·{" "}
-                  {nextOccurrence.status === "live" ? (
-                    <span className="text-emerald-400 font-medium">Live now</span>
-                  ) : (
-                    <>Next: {new Date(nextOccurrence.starts_at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</>
-                  )}
-                  {" "}· {webinar.duration_min} min
-                </>
-              ) : (
-                <>Automated · {webinar.duration_min} min</>
-              )
-            ) : (
-              <>{formatScheduled(webinar.scheduled_at)} · {webinar.duration_min} min</>
-            )}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link to="/dashboard/webinars/$id/edit" params={{ id }}>
-            <Button variant="outline" size="sm"><Pencil className="mr-1 h-3.5 w-3.5" /> Edit</Button>
+    <div className="mx-auto max-w-7xl p-4 font-display md:p-8">
+      <div className="grid gap-6 lg:grid-cols-[200px_minmax(0,1fr)]">
+        {/* Sub-navigation: a column on desktop, a scrolling row on phones */}
+        <nav className="-mx-4 flex gap-1 overflow-x-auto px-4 lg:sticky lg:top-6 lg:mx-0 lg:flex-col lg:self-start lg:px-0" aria-label="Webinar sections">
+          <Link to="/dashboard" className="flex shrink-0 items-center gap-2 rounded-xl px-3 py-2.5 text-sm text-muted-foreground hover:bg-muted/60 hover:text-foreground">
+            <ArrowLeft className="h-4 w-4" /> Webinars
           </Link>
-          <Button variant="outline" size="sm" onClick={handleDelete}>
-            <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete
-          </Button>
-          <ShareButton url={publicUrl} title={webinar.title} text={`Join my webinar: ${webinar.title}`} />
-          {((webinar as any)?.mux_playback_id || (webinar as any)?.youtube_url) && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={async () => {
-                await navigator.clipboard.writeText(`${window.location.origin}/w/${webinar.slug}/replay`);
-                toast.success("Replay link copied — registrants get their personal link by email");
-              }}
+          {navItems.map((n) => (
+            <button
+              key={n.key}
+              type="button"
+              onClick={() => setTab(n.key)}
+              aria-current={tab === n.key ? "page" : undefined}
+              className={`flex shrink-0 items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${tab === n.key ? "bg-primary/15 font-semibold text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"}`}
             >
-              <Film className="mr-1 h-3.5 w-3.5" /> Copy replay link
-            </Button>
-          )}
-          {(((webinar as any)?.is_automated && nextOccurrence?.status === "live") ||
-            (isAdmin && webinar.host_id !== user?.id && webinar.status === "live")) && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => { if (confirm("End this live session now?")) endSession.mutate(); }}
-              disabled={endSession.isPending}
-            >
-              {endSession.isPending ? "Ending…" : "End session"}
-            </Button>
-          )}
-          {canGoLive ? (
-            <Link to="/dashboard/webinars/$id/live" params={{ id }}>
-              <Button size="sm" className="bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">
-                <Radio className="mr-1 h-3.5 w-3.5" /> Go live
-              </Button>
-            </Link>
-          ) : (
-            <Button
-              size="sm"
-              disabled
-              title="This webinar isn't live yet — wait for the scheduled session to start."
-              className="bg-gradient-primary text-primary-foreground shadow-glow"
-            >
-              <Radio className="mr-1 h-3.5 w-3.5" /> Go live
-            </Button>
-          )}
-        </div>
-      </div>
+              {n.label}
+              {n.count != null && <span className="font-mono text-xs text-muted-foreground">{n.count.toLocaleString()}</span>}
+            </button>
+          ))}
+        </nav>
 
-      {/* Stats row */}
-      <div className="mb-6 grid gap-3 grid-cols-3">
-        <div className="rounded-xl border border-border bg-card p-4 shadow-card">
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><Users className="h-3.5 w-3.5" /> Registrations</div>
-          <div className="mt-1.5 text-2xl font-semibold">{registrations?.length ?? 0}</div>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-4 shadow-card">
-          <div className="text-xs text-muted-foreground">Status</div>
-          <div className="mt-1.5 text-base font-medium capitalize">
-            {(webinar as any)?.is_automated
-              ? (nextOccurrence?.status === "live" ? "Live" : "Scheduled")
-              : webinar.status}
-          </div>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-4 shadow-card">
-          <div className="text-xs text-muted-foreground">Recording</div>
-          <div className="mt-1.5 text-base font-medium">
-            {webinar.recording_url ? <a href={webinar.recording_url} className="text-primary hover:underline">View</a> : <span className="text-muted-foreground">—</span>}
-          </div>
-        </div>
-      </div>
-
-      {/* Two-column layout */}
-      <div className="grid min-w-0 gap-6 lg:grid-cols-3">
-
-        {/* ── Left / Main (2 cols) ── */}
-        <div className="min-w-0 space-y-6 lg:col-span-2">
-
-          {/* Registration link */}
-          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
-            <h2 className="mb-3 text-base font-semibold">Registration page</h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <code className="flex-1 truncate rounded-md bg-muted px-3 py-2 text-sm min-w-0">{publicUrl}</code>
-              <Button variant="outline" size="sm" onClick={copyUrl}><Copy className="mr-1 h-3.5 w-3.5" /> Copy</Button>
-              <a href={publicUrl} target="_blank" rel="noreferrer">
-                <Button variant="outline" size="sm"><ExternalLink className="mr-1 h-3.5 w-3.5" /> Open</Button>
-              </a>
+        <div className="min-w-0 space-y-6">
+          {/* Header: thumbnail, title, schedule line, actions */}
+          <div className="flex flex-wrap items-start gap-5">
+            <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-2xl border border-border bg-muted sm:w-56">
+              {thumb ? (
+                <img src={thumb} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <div className="grid h-full place-items-center bg-gradient-primary/20 text-xs text-muted-foreground">No video yet</div>
+              )}
+              {liveOcc && <span className="absolute left-2 top-2 rounded-full bg-live px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.15em] text-live-foreground">● LIVE</span>}
             </div>
-          </div>
-
-          {/* Embed form */}
-          <EmbedSection slug={webinar.slug} />
-
-          {/* Handouts */}
-          <HandoutsSection webinarId={webinar.id} />
-          <PixelsSection webinarId={webinar.id} isPro={isPro} initialMeta={(webinar as any).meta_pixel_id ?? null} initialTikTok={(webinar as any).tiktok_pixel_id ?? null} />
-
-          {/* AI Chat */}
-          <AiChatSection webinarId={webinar.id} title={webinar.title} durationMin={webinar.duration_min} muxAssetId={(webinar as any).mux_asset_id ?? null} initialCountry={(webinar as any).chat_country ?? null} initialTranscript={(webinar as any).transcript_cues ?? null} />
-
-          {/* Recordings */}
-          <RecordingsSection webinarId={webinar.id} />
-
-          <SourcesSection registrations={(registrations ?? []) as RegRow[]} publicUrl={publicUrl} />
-
-          {/* Recent registrations */}
-          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <h2 className="text-base font-semibold">Recent registrations</h2>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={exportRegistrationsCsv}
-                disabled={!registrations?.length}
-                title={isPro ? "Download all registrants as CSV" : "Pro feature — upgrade to export"}
-              >
-                {isPro ? <Upload className="mr-1.5 h-3.5 w-3.5" /> : <Lock className="mr-1.5 h-3.5 w-3.5" />}
-                Export CSV
-              </Button>
-            </div>
-            {!registrations?.length ? (
-              <p className="text-sm text-muted-foreground">No registrations yet — share your link to start collecting signups.</p>
-            ) : (
-              <div className="divide-y divide-border">
-                {registrations.slice(0, 20).map((r) => (
-                  <div key={r.id} className="flex items-center justify-between py-3">
-                    <div>
-                      <div className="text-sm font-medium">{r.name || r.email}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {r.email}{(r as any).phone ? ` · ${(r as any).phone}` : ""}
-                      </div>
-                    </div>
-                    <div className="text-right text-xs text-muted-foreground">
-                      {(r as any).source && <div className="mb-0.5 inline-block rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">{(r as any).source}</div>}
-                      <div>{new Date(r.registered_at).toLocaleString()}</div>
-                    </div>
-                  </div>
-                ))}
+            <div className="min-w-0 flex-1">
+              <h1 className="text-2xl font-bold tracking-tight md:text-3xl">{webinar.title}</h1>
+              <p className="mt-2 font-mono text-xs tracking-[0.16em] text-muted-foreground">
+                {webinar.duration_min} MIN · {scheduleLine(webinar)}
+              </p>
+              <div className="mt-4">
+                <div className="flex flex-wrap gap-2">
+                  <Link to="/dashboard/webinars/$id/edit" params={{ id }}>
+                    <Button variant="outline" size="sm"><Pencil className="mr-1 h-3.5 w-3.5" /> Edit</Button>
+                  </Link>
+                  <Button variant="outline" size="sm" onClick={handleDelete}>
+                    <Trash2 className="mr-1 h-3.5 w-3.5" /> Delete
+                  </Button>
+                  <ShareButton url={publicUrl} title={webinar.title} text={`Join my webinar: ${webinar.title}`} />
+                  {((webinar as any)?.mux_playback_id || (webinar as any)?.youtube_url) && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(`${window.location.origin}/w/${webinar.slug}/replay`);
+                        toast.success("Replay link copied — registrants get their personal link by email");
+                      }}
+                    >
+                      <Film className="mr-1 h-3.5 w-3.5" /> Copy replay link
+                    </Button>
+                  )}
+                  {(((webinar as any)?.is_automated && nextOccurrence?.status === "live") ||
+                    (isAdmin && webinar.host_id !== user?.id && webinar.status === "live")) && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => { if (confirm("End this live session now?")) endSession.mutate(); }}
+                      disabled={endSession.isPending}
+                    >
+                      {endSession.isPending ? "Ending…" : "End session"}
+                    </Button>
+                  )}
+                  {canGoLive ? (
+                    <Link to="/dashboard/webinars/$id/live" params={{ id }}>
+                      <Button size="sm" className="bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">
+                        <Radio className="mr-1 h-3.5 w-3.5" /> Go live
+                      </Button>
+                    </Link>
+                  ) : (
+                    <Button
+                      size="sm"
+                      disabled
+                      title="This webinar isn't live yet — wait for the scheduled session to start."
+                      className="bg-gradient-primary text-primary-foreground shadow-glow"
+                    >
+                      <Radio className="mr-1 h-3.5 w-3.5" /> Go live
+                    </Button>
+                  )}
+                </div>
               </div>
-            )}
+            </div>
           </div>
-        </div>
 
-        {/* ── Right / Settings sidebar ── */}
-        <div className="min-w-0 space-y-5">
+          {tab === "showings" && (
+            <>
+              {liveOcc && (
+                <NowPlaying
+                  occ={liveOcc}
+                  durationMin={webinar.duration_min}
+                  payMin={(webinar as any).pay_button_url ? (webinar as any).pay_button_auto_minutes ?? null : null}
+                  payLabel={(webinar as any).pay_button_label || "Pay Now"}
+                />
+              )}
+              <section className="space-y-4">
+                <h2 className="font-mono text-xs font-semibold tracking-[0.18em] text-muted-foreground">
+                  {(webinar as any).is_automated ? "NEXT SHOWINGS" : "SHOWING"}
+                </h2>
+                <WeekStrip webinar={webinar} registrations={registrations ?? []} />
+              </section>
+              <StatusPills webinar={webinar} onTab={setTab} />
+          {/* Description */}
+          {webinar.description && (
+            <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+              <h2 className="mb-2 text-base font-semibold">Description</h2>
+              <p className="whitespace-pre-line text-xs text-muted-foreground">{webinar.description}</p>
+            </div>
+          )}
+            </>
+          )}
 
+          {tab === "room" && (
+            <div className="grid gap-5 xl:grid-cols-2">
+              <div className="min-w-0 space-y-5">
           {/* Video upload */}
           <div className="rounded-xl border border-border bg-card p-5 shadow-card">
             <div className="mb-2 flex items-center gap-2">
@@ -1668,7 +1847,6 @@ function WebinarDetail() {
             )}
             <input ref={fileInputRef} type="file" accept="video/*" className="hidden" onChange={handleFileSelect} />
           </div>
-
           {/* YouTube */}
           <div className="rounded-xl border border-border bg-card p-5 shadow-card">
             <div className="mb-2 flex items-center gap-2">
@@ -1702,44 +1880,6 @@ function WebinarDetail() {
               </div>
             )}
           </div>
-
-          {/* Pay Now Button */}
-          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
-            <div className="mb-2 flex items-center gap-2">
-              <CreditCard className="h-4 w-4 text-primary" />
-              <h2 className="text-base font-semibold">Pay Now Button</h2>
-            </div>
-            <p className="mb-3 text-xs text-muted-foreground">Show a checkout button to attendees during the live session.</p>
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs">Payment URL</Label>
-                <Input value={payUrl} onChange={(e) => setPayUrl(e.target.value)} placeholder="https://checkout-link.com" className="text-sm" />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs">Button label</Label>
-                <Input value={payLabel} onChange={(e) => setPayLabel(e.target.value)} placeholder="Pay Now" className="text-sm" />
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Offer name <span className="font-normal text-muted-foreground">(optional)</span></Label>
-                  <Input value={offerTitle} onChange={(e) => setOfferTitle(e.target.value)} placeholder="The Launch Lab" maxLength={80} className="text-sm" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs">Price line <span className="font-normal text-muted-foreground">(optional)</span></Label>
-                  <Input value={offerNote} onChange={(e) => setOfferNote(e.target.value)} placeholder="₦25,000 · one-time" maxLength={80} className="text-sm" />
-                </div>
-              </div>
-              <p className="text-[11px] text-muted-foreground">Shown next to the button under the video. Without an offer name, the webinar title is used. A price typed as a plain number gets ₦ added, e.g. 30000 shows as ₦30,000.</p>
-              <div className="space-y-1.5">
-                <Label className="text-xs">Auto-show after (minutes)</Label>
-                <Input type="number" min="1" value={payAutoMin} onChange={(e) => setPayAutoMin(e.target.value)} placeholder="e.g. 20" className="text-sm" />
-              </div>
-              <Button size="sm" onClick={() => savePayButton.mutate()} disabled={savePayButton.isPending}>
-                <Save className="mr-1 h-3.5 w-3.5" /> Save
-              </Button>
-            </div>
-          </div>
-
           {/* Simulated viewers */}
           <div className="rounded-xl border border-border bg-card p-5 shadow-card">
             <div className="mb-2 flex items-center gap-2">
@@ -1800,12 +1940,113 @@ function WebinarDetail() {
               </Button>
             </div>
           </div>
+              </div>
+              <div className="min-w-0 space-y-5">
+          {/* Pay Now Button */}
+          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+            <div className="mb-2 flex items-center gap-2">
+              <CreditCard className="h-4 w-4 text-primary" />
+              <h2 className="text-base font-semibold">Pay Now Button</h2>
+            </div>
+            <p className="mb-3 text-xs text-muted-foreground">Show a checkout button to attendees during the live session.</p>
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Payment URL</Label>
+                <Input value={payUrl} onChange={(e) => setPayUrl(e.target.value)} placeholder="https://checkout-link.com" className="text-sm" />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Button label</Label>
+                <Input value={payLabel} onChange={(e) => setPayLabel(e.target.value)} placeholder="Pay Now" className="text-sm" />
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Offer name <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                  <Input value={offerTitle} onChange={(e) => setOfferTitle(e.target.value)} placeholder="The Launch Lab" maxLength={80} className="text-sm" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Price line <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                  <Input value={offerNote} onChange={(e) => setOfferNote(e.target.value)} placeholder="₦25,000 · one-time" maxLength={80} className="text-sm" />
+                </div>
+              </div>
+              <p className="text-[11px] text-muted-foreground">Shown next to the button under the video. Without an offer name, the webinar title is used. A price typed as a plain number gets ₦ added, e.g. 30000 shows as ₦30,000.</p>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Auto-show after (minutes)</Label>
+                <Input type="number" min="1" value={payAutoMin} onChange={(e) => setPayAutoMin(e.target.value)} placeholder="e.g. 20" className="text-sm" />
+              </div>
+              <Button size="sm" onClick={() => savePayButton.mutate()} disabled={savePayButton.isPending}>
+                <Save className="mr-1 h-3.5 w-3.5" /> Save
+              </Button>
+            </div>
+          </div>
+              </div>
+              <div className="min-w-0 space-y-5 xl:col-span-2">
+                <AiChatSection webinarId={webinar.id} title={webinar.title} durationMin={webinar.duration_min} muxAssetId={(webinar as any).mux_asset_id ?? null} initialCountry={(webinar as any).chat_country ?? null} initialTranscript={(webinar as any).transcript_cues ?? null} />
+                <RecordingsSection webinarId={webinar.id} />
+              </div>
+            </div>
+          )}
 
-          {/* Description */}
-          {webinar.description && (
-            <div className="rounded-xl border border-border bg-card p-5 shadow-card">
-              <h2 className="mb-2 text-base font-semibold">Description</h2>
-              <p className="whitespace-pre-line text-xs text-muted-foreground">{webinar.description}</p>
+          {tab === "registrants" && (
+            <div className="space-y-5">
+              <SourcesSection registrations={(registrations ?? []) as RegRow[]} publicUrl={publicUrl} />
+          {/* Recent registrations */}
+          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 className="text-base font-semibold">Recent registrations</h2>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={exportRegistrationsCsv}
+                disabled={!registrations?.length}
+                title={isPro ? "Download all registrants as CSV" : "Pro feature — upgrade to export"}
+              >
+                {isPro ? <Upload className="mr-1.5 h-3.5 w-3.5" /> : <Lock className="mr-1.5 h-3.5 w-3.5" />}
+                Export CSV
+              </Button>
+            </div>
+            {!registrations?.length ? (
+              <p className="text-sm text-muted-foreground">No registrations yet — share your link to start collecting signups.</p>
+            ) : (
+              <div className="divide-y divide-border">
+                {registrations.slice(0, 20).map((r) => (
+                  <div key={r.id} className="flex items-center justify-between py-3">
+                    <div>
+                      <div className="text-sm font-medium">{r.name || r.email}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {r.email}{(r as any).phone ? ` · ${(r as any).phone}` : ""}
+                      </div>
+                    </div>
+                    <div className="text-right text-xs text-muted-foreground">
+                      {(r as any).source && <div className="mb-0.5 inline-block rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">{(r as any).source}</div>}
+                      <div>{new Date(r.registered_at).toLocaleString()}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+            </div>
+          )}
+
+          {tab === "emails" && <EmailsOverview webinarId={webinar.id} />}
+
+          {tab === "handouts" && <HandoutsSection webinarId={webinar.id} />}
+
+          {tab === "promote" && (
+            <div className="space-y-5">
+          {/* Registration link */}
+          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+            <h2 className="mb-3 text-base font-semibold">Registration page</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="flex-1 truncate rounded-md bg-muted px-3 py-2 text-sm min-w-0">{publicUrl}</code>
+              <Button variant="outline" size="sm" onClick={copyUrl}><Copy className="mr-1 h-3.5 w-3.5" /> Copy</Button>
+              <a href={publicUrl} target="_blank" rel="noreferrer">
+                <Button variant="outline" size="sm"><ExternalLink className="mr-1 h-3.5 w-3.5" /> Open</Button>
+              </a>
+            </div>
+          </div>
+              <EmbedSection slug={webinar.slug} />
+              <PixelsSection webinarId={webinar.id} isPro={isPro} initialMeta={(webinar as any).meta_pixel_id ?? null} initialTikTok={(webinar as any).tiktok_pixel_id ?? null} />
             </div>
           )}
         </div>

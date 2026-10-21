@@ -216,17 +216,6 @@ export function YouTubeStage({
         {/* Transparent click-shield — absorbs clicks so YouTube never pauses */}
         <div className="absolute inset-0" style={{ zIndex: 20 }} />
 
-        {/* LIVE badge — hidden once the session ends */}
-        {!ended && (
-          <div
-            className="pointer-events-none absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-red-600/90 px-2.5 py-1 text-xs font-semibold text-white shadow"
-            style={{ zIndex: 30 }}
-          >
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
-            LIVE
-          </div>
-        )}
-
         {/* Unmute button — only shown after poster fades */}
         {muted && revealed && (
           <button

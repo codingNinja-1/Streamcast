@@ -12,6 +12,7 @@ import { getHostLiveKitToken } from "@/lib/livekit.functions";
 import { createRecordingEntry, finalizeRecording } from "@/lib/recording.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { useViewerCount } from "@/hooks/use-viewer-count";
+import { priceLine } from "@/lib/webinar-display";
 import { Eye } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -271,23 +272,33 @@ function HostLive() {
   const isLoading = loadingWebinar || (!isSimulated && loadingToken);
   const error = webinarError || tokenError;
 
+  const w = webinar as any;
+  const waitingForShowing = !!w?.is_automated && isSimulated && !liveOccurrence;
+  const onAir = !sessionEnded && !waitingForShowing;
+
   return (
-    <div className="flex h-[100dvh] flex-col bg-background">
-      <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+    <div className="flex h-[100dvh] flex-col p-2 font-display md:p-5" style={{ background: "var(--gradient-hero)" }}>
+      <div className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col rounded-[28px] border border-border bg-card/40 p-3 shadow-card md:p-5">
+      <header className="flex items-center gap-3 px-1 pb-3 md:pb-4">
         <Link
           to="/dashboard/webinars/$id"
           params={{ id }}
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          aria-label="Exit studio"
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
         >
-          <ArrowLeft className="h-4 w-4" /> Exit studio
+          <ArrowLeft className="h-4 w-4" /> <span className="hidden sm:inline">Exit</span>
         </Link>
-        <div className="flex items-center gap-2">
-          <span className="hidden text-xs text-muted-foreground sm:inline">
-            Host studio · {sessionEnded ? "ENDED" : "LIVE"}
-          </span>
-          {!sessionEnded && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2.5 py-1 text-xs font-medium text-foreground">
-              <Eye className="h-3.5 w-3.5" /> {viewerCount}
+        {onAir ? (
+          <span className="shrink-0 rounded-full bg-live px-2.5 py-1 font-mono text-[11px] font-bold tracking-[0.18em] text-live-foreground">● LIVE</span>
+        ) : (
+          <span className="shrink-0 rounded-full border border-border px-2.5 py-1 font-mono text-[11px] font-bold tracking-[0.18em] text-muted-foreground">{sessionEnded ? "ENDED" : "OFF AIR"}</span>
+        )}
+        {webinar && <h1 className="min-w-0 truncate text-base font-bold tracking-tight md:text-xl">{webinar.title}</h1>}
+        <div className="ml-auto flex shrink-0 items-center gap-3">
+          <span className="hidden font-mono text-[11px] tracking-[0.2em] text-muted-foreground lg:inline">HOST STUDIO</span>
+          {onAir && (
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-[0.2em] text-muted-foreground">
+              <Eye className="h-3.5 w-3.5" /> {viewerCount.toLocaleString()}<span className="hidden sm:inline"> WATCHING</span>
             </span>
           )}
           {!sessionEnded && !isSimulated && (
@@ -308,17 +319,20 @@ function HostLive() {
             </Button>
           )}
           {webinar && (
-            <ShareButton
-              url={shareUrl}
-              title={webinar.title}
-              text={`I'm live now: ${webinar.title}`}
-              label="Share"
-            />
+            <div className="hidden sm:block">
+              <ShareButton
+                url={shareUrl}
+                title={webinar.title}
+                text={`I'm live now: ${webinar.title}`}
+                label="Share"
+              />
+            </div>
           )}
         </div>
       </header>
-      <div className="flex flex-1 flex-col overflow-hidden md:flex-row">
-        <main className="relative min-h-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 md:flex-row md:gap-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+        <main className="relative min-h-[200px] flex-1 overflow-hidden rounded-2xl border border-border bg-black">
           {isLoading && (
             <div className="grid h-full place-items-center text-muted-foreground">
               Connecting to studio…
@@ -329,11 +343,15 @@ function HostLive() {
               {(error as Error).message}
             </div>
           )}
-          {!isLoading && !error && isSimulated && webinar && (webinar as any)?.is_automated && !liveOccurrence && (
-            <div className="grid h-full place-items-center text-center text-muted-foreground">
-              <div>
-                <p>No live session is currently scheduled for this webinar.</p>
-                <p className="mt-1 text-sm">The next occurrence hasn't started yet — come back when it's due.</p>
+          {!isLoading && !error && webinar && waitingForShowing && (
+            <div className="grid h-full place-items-center p-6 text-center">
+              <div className="max-w-sm">
+                <div className="font-mono text-[11px] font-semibold tracking-[0.2em] text-muted-foreground">OFF AIR</div>
+                <p className="mt-3 text-lg font-bold">No showing is running right now</p>
+                <p className="mt-1 text-sm text-muted-foreground">The room opens on its own when the next showing is due.</p>
+                <Link to="/dashboard/webinars/$id" params={{ id }} className="mt-5 inline-block text-sm font-medium text-primary hover:underline">
+                  See upcoming showings
+                </Link>
               </div>
             </div>
           )}
@@ -374,43 +392,61 @@ function HostLive() {
               }}
             />
           )}
-          {webinar && (webinar as any).pay_button_url && !sessionEnded && (
-            <div className="pointer-events-auto absolute bottom-4 left-4 z-10 flex items-center gap-3 rounded-xl border border-border bg-card/95 px-4 py-3 shadow-card backdrop-blur">
-              <CreditCard className="h-4 w-4 shrink-0 text-muted-foreground" />
-              <div className="min-w-0">
-                <div className="text-xs font-semibold">Pay Now Button</div>
-                {(webinar as any).pay_button_enabled ? (
-                  <div className="text-[11px] text-emerald-400">Visible to attendees</div>
-                ) : autoShowIn ? (
-                  <div className="text-[11px] text-muted-foreground">Auto-shows in {autoShowIn}</div>
-                ) : (
-                  <div className="text-[11px] text-muted-foreground">Hidden</div>
-                )}
-              </div>
-              <Button
-                size="sm"
-                variant={(webinar as any).pay_button_enabled ? "destructive" : "default"}
-                className="shrink-0"
-                onClick={() => {
-                  const newVal = !(webinar as any).pay_button_enabled;
-                  // Mark as triggered so the auto-show timer never re-enables after a manual hide
-                  if (newVal) autoTriggeredRef.current = true;
-                  togglePayButton.mutate(newVal);
-                }}
-                disabled={togglePayButton.isPending}
-              >
-                {(webinar as any).pay_button_enabled ? "Hide" : "Show"}
-              </Button>
-            </div>
-          )}
         </main>
+        {w?.pay_button_url && !sessionEnded && (
+          <PayNowControl
+            offerTitle={w.pay_offer_title?.trim() || w.title}
+            note={w.pay_offer_note?.trim() || null}
+            visible={!!w.pay_button_enabled}
+            autoShowIn={autoShowIn}
+            busy={togglePayButton.isPending}
+            onToggle={() => {
+              const newVal = !w.pay_button_enabled;
+              // Mark as triggered so the auto-show timer never re-enables after a manual hide
+              if (newVal) autoTriggeredRef.current = true;
+              togglePayButton.mutate(newVal);
+            }}
+          />
+        )}
+        </div>
         {webinar && !sessionEnded && <ChatPanel
+          variant="card"
           webinarId={webinar.id}
           hostId={webinar.host_id}
           videoTime={videoTime}
-          since={!isSimulated ? (webinar as any).live_started_at : null}
+          since={!isSimulated ? w.live_started_at : null}
         />}
       </div>
+      </div>
+    </div>
+  );
+}
+
+// The host's Pay Now switch, under the video: shows the offer the way attendees
+// will see it, whether it's on screen yet, and one button to show or hide it.
+function PayNowControl({ offerTitle, note, visible, autoShowIn, busy, onToggle }: {
+  offerTitle: string; note: string | null; visible: boolean; autoShowIn: string | null; busy: boolean; onToggle: () => void;
+}) {
+  return (
+    <div className={`flex items-center gap-4 rounded-2xl border px-4 py-3 md:px-6 md:py-4 ${visible ? "border-emerald-500/40 bg-emerald-500/5" : "border-border bg-background/70"}`}>
+      <div className="hidden h-10 w-10 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground sm:grid">
+        <CreditCard className="h-5 w-5" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className={`font-mono text-[10px] font-semibold tracking-[0.18em] ${visible ? "text-emerald-400" : "text-muted-foreground"}`}>
+          PAY NOW · {visible ? "ON SCREEN" : autoShowIn ? `SHOWS IN ${autoShowIn}` : "HIDDEN"}
+        </div>
+        <div className="mt-0.5 truncate text-base font-bold tracking-tight">{offerTitle}</div>
+        {note && <div className="truncate text-sm text-muted-foreground">{priceLine(note)}</div>}
+      </div>
+      <Button
+        variant={visible ? "secondary" : "default"}
+        className="shrink-0 rounded-xl px-5 md:px-7"
+        onClick={onToggle}
+        disabled={busy}
+      >
+        {visible ? "Hide offer" : "Show offer now"}
+      </Button>
     </div>
   );
 }

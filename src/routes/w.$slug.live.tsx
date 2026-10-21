@@ -14,6 +14,7 @@ import { trackWebinarEvent } from "@/lib/pixels";
 import { supabase } from "@/integrations/supabase/client";
 import { useViewerCount } from "@/hooks/use-viewer-count";
 import { simulatedViewerCount, seedFromId } from "@/lib/simulated-viewers";
+import { priceLine } from "@/lib/webinar-display";
 
 const Search = z.object({ t: z.string().optional() });
 
@@ -491,19 +492,6 @@ function AttendeeLive() {
       </div>
     </div>
   );
-}
-
-// The host's price line, with ₦ added when it starts with a bare amount:
-// "30000" -> "₦30,000", "30,000 · one-time" -> "₦30,000 · one-time", "30k" -> "₦30k".
-// Anything already carrying a currency ("$49", "NGN 30,000") is left alone.
-function priceLine(note: string) {
-  const s = note.trim();
-  if (/[₦$£€]|\b(NGN|USD|GBP|EUR|KES|GHS|ZAR)\b/i.test(s)) return s;
-  const m = s.match(/^(\d[\d,]*(?:\.\d+)?)(k|m)?\b(.*)$/i);
-  if (!m) return s;
-  const n = Number(m[1].replace(/,/g, ""));
-  const amount = m[2] ? `${m[1]}${m[2].toLowerCase()}` : n.toLocaleString("en-NG", { minimumFractionDigits: m[1].includes(".") ? 2 : 0, maximumFractionDigits: 2 });
-  return `₦${amount}${m[3]}`;
 }
 
 // The offer under the video, shown once the Pay Now moment arrives.

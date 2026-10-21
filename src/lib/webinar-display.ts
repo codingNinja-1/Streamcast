@@ -28,6 +28,19 @@ export function scheduleLine(w: any) {
   return "AUTOMATED";
 }
 
+// The host's price line, with ₦ added when it starts with a bare amount:
+// "30000" -> "₦30,000", "30,000 · one-time" -> "₦30,000 · one-time", "30k" -> "₦30k".
+// Anything already carrying a currency ("$49", "NGN 30,000") is left alone.
+export function priceLine(note: string) {
+  const s = note.trim();
+  if (/[₦$£€]|\b(NGN|USD|GBP|EUR|KES|GHS|ZAR)\b/i.test(s)) return s;
+  const m = s.match(/^(\d[\d,]*(?:\.\d+)?)(k|m)?\b(.*)$/i);
+  if (!m) return s;
+  const n = Number(m[1].replace(/,/g, ""));
+  const amount = m[2] ? `${m[1]}${m[2].toLowerCase()}` : n.toLocaleString("en-NG", { minimumFractionDigits: m[1].includes(".") ? 2 : 0, maximumFractionDigits: 2 });
+  return `₦${amount}${m[3]}`;
+}
+
 // The webinar's video frame (Mux or YouTube), or its cover image.
 export function thumbnailUrl(w: any): string | null {
   if (w.mux_playback_id) return `https://image.mux.com/${w.mux_playback_id}/thumbnail.jpg?width=640&time=15`;

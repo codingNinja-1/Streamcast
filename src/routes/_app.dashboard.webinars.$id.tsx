@@ -1152,6 +1152,8 @@ function WebinarDetail() {
   const [payUrl, setPayUrl] = useState("");
   const [payLabel, setPayLabel] = useState("Pay Now");
   const [payAutoMin, setPayAutoMin] = useState("");
+  const [offerTitle, setOfferTitle] = useState("");
+  const [offerNote, setOfferNote] = useState("");
 
   // Simulated viewers (paid boost)
   const buyViewers = useServerFn(initializeViewerBoostCheckout);
@@ -1304,6 +1306,8 @@ function WebinarDetail() {
     setPayUrl(w?.pay_button_url ?? "");
     setPayLabel(w?.pay_button_label ?? "Pay Now");
     setPayAutoMin(w?.pay_button_auto_minutes?.toString() ?? "");
+    setOfferTitle(w?.pay_offer_title ?? "");
+    setOfferNote(w?.pay_offer_note ?? "");
   }, [webinar]);
 
   const saveYoutube = useMutation({
@@ -1347,6 +1351,8 @@ function WebinarDetail() {
           pay_button_url: payUrl.trim() ? (/^https?:\/\//i.test(payUrl.trim()) ? payUrl.trim() : `https://${payUrl.trim()}`) : null,
           pay_button_label: payLabel.trim() || "Pay Now",
           pay_button_auto_minutes: payAutoMin ? parseInt(payAutoMin, 10) : null,
+          pay_offer_title: offerTitle.trim() || null,
+          pay_offer_note: offerNote.trim() || null,
         } as any)
         .eq("id", id);
       if (error) throw error;
@@ -1712,6 +1718,17 @@ function WebinarDetail() {
                 <Label className="text-xs">Button label</Label>
                 <Input value={payLabel} onChange={(e) => setPayLabel(e.target.value)} placeholder="Pay Now" className="text-sm" />
               </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Offer name <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                  <Input value={offerTitle} onChange={(e) => setOfferTitle(e.target.value)} placeholder="The Launch Lab" maxLength={80} className="text-sm" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Price line <span className="font-normal text-muted-foreground">(optional)</span></Label>
+                  <Input value={offerNote} onChange={(e) => setOfferNote(e.target.value)} placeholder="₦25,000 · one-time" maxLength={80} className="text-sm" />
+                </div>
+              </div>
+              <p className="text-[11px] text-muted-foreground">Shown next to the button under the video. Without an offer name, the webinar title is used.</p>
               <div className="space-y-1.5">
                 <Label className="text-xs">Auto-show after (minutes)</Label>
                 <Input type="number" min="1" value={payAutoMin} onChange={(e) => setPayAutoMin(e.target.value)} placeholder="e.g. 20" className="text-sm" />

@@ -3,7 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { useEffect, useCallback, useState, useRef } from "react";
-import { ArrowLeft, CreditCard, Eye, Paperclip, FileText, X as XIcon } from "lucide-react";
+import { ArrowLeft, Paperclip, FileText, X as XIcon } from "lucide-react";
 import { LiveStage } from "@/components/live-stage";
 import { YouTubeStage } from "@/components/youtube-stage";
 import { MuxStage } from "@/components/mux-stage";
@@ -68,7 +68,7 @@ function AttendeeLive() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("webinars")
-        .select("id,title,slug,status,youtube_url,mux_playback_id,live_started_at,is_automated,host_id,pay_button_url,pay_button_label,pay_button_enabled,pay_button_auto_minutes,simulated_viewers")
+        .select("id,title,slug,status,youtube_url,mux_playback_id,live_started_at,is_automated,host_id,pay_button_url,pay_button_label,pay_button_enabled,pay_button_auto_minutes,simulated_viewers,duration_min")
         .eq("slug", slug)
         .maybeSingle();
       if (error) throw error;
@@ -76,6 +76,19 @@ function AttendeeLive() {
       return data;
     },
     refetchInterval: 15000,
+  });
+
+  // The offer shown beside the Pay Now button. Fetched on its own so the room
+  // still works if these optional columns aren't there.
+  const { data: offer } = useQuery({
+    queryKey: ["webinar-offer", webinar?.id],
+    enabled: !!webinar?.id,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("webinars").select("pay_offer_title,pay_offer_note" as any).eq("id", webinar!.id).maybeSingle();
+      if (error) return null;
+      return data as unknown as { pay_offer_title: string | null; pay_offer_note: string | null } | null;
+    },
+    staleTime: 60_000,
   });
 
   // For automated webinars, look up the registrant's occurrence via join token
@@ -347,35 +360,48 @@ function AttendeeLive() {
   }
   const title = webinar?.title ?? data?.title;
 
+  const payLabel = ((webinar as any)?.pay_button_label as string | null) || "Pay Now";
+  const payHref = (webinar as any)?.pay_button_url
+    ? (/^https?:\/\//i.test((webinar as any).pay_button_url) ? (webinar as any).pay_button_url : `https://${(webinar as any).pay_button_url}`)
+    : null;
+  const totalSeconds = ((webinar as any)?.duration_min ?? 0) * 60;
+
   return (
-    <div className="flex h-[100dvh] flex-col bg-background">
-      <header className="flex items-center justify-between gap-2 border-b border-border px-3 py-2 md:px-4 md:py-3">
+    <div className="flex h-[100dvh] flex-col p-2 font-display md:p-5" style={{ background: "var(--gradient-hero)" }}>
+      <div className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col rounded-[28px] border border-border bg-card/40 p-3 shadow-card md:p-5">
+      <header className="flex items-center gap-3 px-1 pb-3 md:pb-4">
         <Link
           to="/w/$slug"
           params={{ slug }}
-          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          aria-label="Back"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
         >
-          <ArrowLeft className="h-4 w-4" /> Back
+          <ArrowLeft className="h-4 w-4" />
         </Link>
-        {title && <div className="hidden truncate text-sm font-medium sm:block">{title}</div>}
-        <div className="flex items-center gap-2">
-          {isSessionLive && <span className="text-xs font-semibold text-red-500">● LIVE</span>}
+        {isSessionLive && (
+          <span className="shrink-0 rounded-full bg-live px-2.5 py-1 font-mono text-[11px] font-bold tracking-[0.18em] text-live-foreground">● LIVE</span>
+        )}
+        {title && <h1 className="min-w-0 truncate text-base font-bold tracking-tight md:text-xl">{title}</h1>}
+        <div className="ml-auto flex shrink-0 items-center gap-3">
           {isSessionLive && displayViewers > 0 && (
-            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-              <Eye className="h-3.5 w-3.5" /> {displayViewers}
+            <span className="font-mono text-[11px] tracking-[0.2em] text-muted-foreground">
+              {displayViewers.toLocaleString()}<span className="hidden sm:inline"> WATCHING</span>
             </span>
           )}
           {webinar && (
-            <ShareButton
-              url={shareUrl}
-              title={webinar.title}
-              text={`Watching live: ${webinar.title}`}
-            />
+            <div className="hidden sm:block">
+              <ShareButton
+                url={shareUrl}
+                title={webinar.title}
+                text={`Watching live: ${webinar.title}`}
+              />
+            </div>
           )}
         </div>
       </header>
-      <div className="flex flex-1 flex-col overflow-hidden md:flex-row">
-        <main className="relative min-h-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 md:flex-row md:gap-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+        <main className="relative min-h-[200px] flex-1 overflow-hidden rounded-2xl border border-border bg-black">
           {isLoading && (
             <div className="grid h-full place-items-center text-muted-foreground">
               Joining the webinar…
@@ -442,21 +468,28 @@ function AttendeeLive() {
           {!isLoading && !error && !webinar?.is_automated && !isSimulated && data && (
             <JoinGateLiveStage url={data.url} token={data.token} title={data.title ?? title ?? ""} />
           )}
-          {showPayButton && (
-            <a
-              href={/^https?:\/\//i.test((webinar as any).pay_button_url) ? (webinar as any).pay_button_url : `https://${(webinar as any).pay_button_url}`}
-              target="_blank"
-              rel="noreferrer"
-              onClick={() => trackWebinarEvent(slug, "InitiateCheckout")}
-              className="pointer-events-auto absolute bottom-6 left-1/2 z-20 -translate-x-1/2 inline-flex items-center gap-2 rounded-full bg-gradient-primary px-8 py-3.5 text-base font-bold text-white shadow-glow"
-            >
-              <CreditCard className="h-5 w-5" />
-              {(webinar as any).pay_button_label || "Pay Now"}
-            </a>
-          )}
           {webinar && isSessionLive && <HandoutsWidget webinarId={webinar.id} positionSeconds={chatVideoTime} />}
         </main>
+        {isSessionLive && isSimulated && chatVideoTime != null && totalSeconds > 0 && (
+          <RoomTimeline
+            position={chatVideoTime}
+            total={totalSeconds}
+            payAt={payAutoMinutes != null && payHref ? payAutoMinutes * 60 : null}
+            payLabel={payLabel}
+          />
+        )}
+        {showPayButton && payHref && (
+          <OfferBar
+            title={offer?.pay_offer_title?.trim() || webinar!.title}
+            note={offer?.pay_offer_note?.trim() || null}
+            label={payLabel}
+            href={payHref}
+            onClick={() => trackWebinarEvent(slug, "InitiateCheckout")}
+          />
+        )}
+        </div>
         {webinar && isSessionLive && <ChatPanel
+          variant="card"
           webinarId={webinar.id}
           hostId={(webinar as any).host_id}
           videoTime={chatVideoTime}
@@ -464,6 +497,64 @@ function AttendeeLive() {
           joinToken={t ?? null}
         />}
       </div>
+      </div>
+    </div>
+  );
+}
+
+// 42:11, or 1:02:05 past the hour.
+function clock(totalSeconds: number) {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  const mm = String(m).padStart(h ? 2 : 1, "0"), ss = String(sec).padStart(2, "0");
+  return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+// Where the showing is, out of the whole recording, with a mark at the minute
+// the Pay Now button appears.
+function RoomTimeline({ position, total, payAt, payLabel }: { position: number; total: number; payAt: number | null; payLabel: string }) {
+  const pct = Math.min(1, Math.max(0, position / total));
+  const payPct = payAt != null && payAt > 0 && payAt < total ? payAt / total : null;
+  return (
+    <div className="relative px-1" aria-label={`${clock(position)} of ${clock(total)}`}>
+      {/* The Pay Now label sits above the track, over its mark, clear of the times below. */}
+      {payPct != null && (
+        <div className="relative mb-1.5 h-4 font-mono text-[11px] tabular-nums tracking-wider text-foreground/80">
+          <span className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${Math.min(0.88, Math.max(0.12, payPct)) * 100}%` }}>
+            {payLabel.toUpperCase()} · {clock(payAt!)}
+          </span>
+        </div>
+      )}
+      <div className="relative h-1.5 rounded-full bg-muted">
+        <div className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{ width: `${pct * 100}%` }} />
+        {payPct != null && <div className="absolute top-1/2 h-3 w-0.5 -translate-y-1/2 rounded bg-foreground/60" style={{ left: `${payPct * 100}%` }} />}
+        <div className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-4 ring-primary/25" style={{ left: `${pct * 100}%` }} />
+      </div>
+      <div className="mt-2 flex justify-between font-mono text-[11px] tabular-nums tracking-wider text-muted-foreground">
+        <span>{clock(position)}</span>
+        <span>{clock(total)}</span>
+      </div>
+    </div>
+  );
+}
+
+// The offer under the video, shown once the Pay Now moment arrives.
+function OfferBar({ title, note, label, href, onClick }: { title: string; note: string | null; label: string; href: string; onClick: () => void }) {
+  return (
+    <div className="flex items-center gap-4 rounded-2xl border border-border bg-background/70 px-4 py-3 duration-500 animate-in fade-in slide-in-from-bottom-2 md:px-6 md:py-4">
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-base font-bold tracking-tight md:text-lg">{title}</div>
+        {note && <div className="truncate text-sm text-muted-foreground">{note}</div>}
+      </div>
+      <a
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        onClick={onClick}
+        className="shrink-0 rounded-xl bg-primary px-6 py-3 text-base font-semibold text-white shadow-glow transition hover:brightness-110 active:scale-[0.98] md:px-9 md:py-3.5"
+      >
+        {label}
+      </a>
     </div>
   );
 }

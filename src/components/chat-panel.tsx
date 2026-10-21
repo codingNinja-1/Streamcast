@@ -26,7 +26,10 @@ export function ChatPanel({
   videoTime,
   since,
   joinToken,
+  variant = "sidebar",
 }: {
+  // "card": the attendee room's rounded panel. "sidebar": edge-to-edge column.
+  variant?: "sidebar" | "card";
   webinarId: string;
   hostId?: string;
   // Seconds into the current video — drives replay chat reveal. null = live/non-video stream.
@@ -146,14 +149,24 @@ export function ChatPanel({
     setBusy(false);
   }
 
+  const card = variant === "card";
   return (
-    <aside className="flex w-full shrink-0 flex-col border-t border-border bg-background md:w-72 md:border-t-0 md:border-l" style={{ height: "clamp(180px, 40dvh, 9999px)" } as React.CSSProperties}>
-      <div className="flex items-center gap-2 border-b border-border px-4 py-3">
-        <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
-        <span className="text-sm font-semibold">Live Chat</span>
-      </div>
+    <aside
+      className={card
+        ? "flex h-[36dvh] min-h-0 w-full shrink-0 flex-col overflow-hidden rounded-2xl border border-border bg-card/60 md:h-auto md:w-80"
+        : "flex w-full shrink-0 flex-col border-t border-border bg-background md:w-72 md:border-t-0 md:border-l"}
+      style={card ? undefined : ({ height: "clamp(180px, 40dvh, 9999px)" } as React.CSSProperties)}
+    >
+      {card ? (
+        <div className="px-5 pb-2 pt-4 font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">Chat</div>
+      ) : (
+        <div className="flex items-center gap-2 border-b border-border px-4 py-3">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+          <span className="text-sm font-semibold">Live Chat</span>
+        </div>
+      )}
 
-      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+      <div className={card ? "flex-1 space-y-4 overflow-y-auto px-5 py-3" : "flex-1 overflow-y-auto px-3 py-3 space-y-4"}>
         {visibleMessages.length === 0 && (
           <p className="pt-6 text-center text-xs text-muted-foreground">
             No messages yet — be the first!
@@ -164,7 +177,7 @@ export function ChatPanel({
           return (
             <div key={m.id} className="space-y-0.5">
               <div className="flex items-baseline gap-2">
-                <span className={`text-xs font-semibold ${isHost ? "text-amber-400" : "text-primary"}`}>
+                <span className={`text-xs ${card ? "font-medium" : "font-semibold"} ${isHost ? "text-amber-400" : card ? "text-muted-foreground" : "text-primary"}`}>
                   {m.display_name}
                 </span>
                 {isHost && (
@@ -173,14 +186,14 @@ export function ChatPanel({
                   </span>
                 )}
               </div>
-              <p className="text-sm leading-snug text-foreground break-words">{m.body}</p>
+              <p className={`${card ? "text-[15px] font-medium" : "text-sm"} leading-snug text-foreground break-words`}>{m.body}</p>
             </div>
           );
         })}
         <div ref={bottomRef} />
       </div>
 
-      <div className="border-t border-border p-3 space-y-2">
+      <div className={card ? "space-y-2 border-t border-border/60 p-4" : "border-t border-border p-3 space-y-2"}>
         {!nameConfirmed ? (
           <div className="space-y-2">
             <p className="text-xs text-muted-foreground">Enter a display name to chat:</p>

@@ -505,7 +505,7 @@ function EmailLog() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl p-6 md:p-10">
+    <div className="w-full p-6 md:p-8">
       <div className="mb-6 flex items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Email log</h1>

@@ -60,7 +60,7 @@ function Dashboard() {
   );
 
   return (
-    <div className="mx-auto max-w-6xl p-6 md:p-10">
+    <div className="w-full p-6 md:p-8">
       <div className="mb-8 flex items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Your webinars</h1>
@@ -108,7 +108,7 @@ function Dashboard() {
       ) : !webinars?.length ? (
         <EmptyState />
       ) : (
-        <div className="grid gap-3">
+        <div className="grid gap-3 2xl:grid-cols-2">
           {webinars.map((w) => {
             const nextOcc = (w as any).is_automated ? nextOccByWebinar?.[w.id] : null;
             const displayStatus = nextOcc ? (nextOcc.status === "live" ? "live" : "scheduled") : w.status;

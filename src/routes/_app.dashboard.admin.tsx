@@ -262,7 +262,7 @@ function AdminPage() {
   );
 
   return (
-    <div className="mx-auto max-w-6xl p-6 md:p-10">
+    <div className="w-full p-6 md:p-8">
       <div className="mb-6">
         <h1 className="text-3xl font-semibold tracking-tight">Admin</h1>
         <p className="mt-1 text-sm text-muted-foreground">Platform-wide view across all hosts.</p>

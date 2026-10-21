@@ -26,7 +26,7 @@ function BlogAdminList() {
   });
 
   return (
-    <div className="mx-auto max-w-4xl p-6 md:p-10">
+    <div className="w-full p-6 md:p-8">
       <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Blog</h1>

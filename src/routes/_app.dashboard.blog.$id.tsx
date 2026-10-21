@@ -181,7 +181,7 @@ function BlogEditor({ post }: { post: BlogPost | null }) {
   const isPublished = status === "published";
 
   return (
-    <div className="mx-auto max-w-4xl p-6 md:p-10">
+    <div className="w-full p-6 md:p-8">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <Link to="/dashboard/blog" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="h-4 w-4" /> All posts

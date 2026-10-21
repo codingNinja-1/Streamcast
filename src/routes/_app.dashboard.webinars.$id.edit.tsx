@@ -155,21 +155,28 @@ function EditWebinar() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl p-6 md:p-10">
+    <div className="w-full p-6 md:p-8">
       <Link to="/dashboard/webinars/$id" params={{ id }} className="mb-6 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="h-4 w-4" /> Back
       </Link>
       <h1 className="text-3xl font-semibold tracking-tight">Edit webinar</h1>
 
-      <form onSubmit={handleSubmit} className="mt-8 space-y-5 rounded-xl border border-border bg-card p-6 shadow-card">
+      {/* Two columns on wide screens: the details on the left, the schedule on the right */}
+      <form onSubmit={handleSubmit} className="mt-8 grid items-start gap-6 xl:grid-cols-2">
+        <div className="space-y-5 rounded-xl border border-border bg-card p-6 shadow-card">
+        <h2 className="text-base font-semibold">Details</h2>
         <div className="space-y-1.5">
           <Label htmlFor="title">Title</Label>
           <Input id="title" required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="desc">Description</Label>
-          <Textarea id="desc" rows={4} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} />
+          <Textarea id="desc" rows={8} maxLength={5000} value={description} onChange={(e) => setDescription(e.target.value)} />
         </div>
+        </div>
+
+        <div className="space-y-5 rounded-xl border border-border bg-card p-6 shadow-card">
+        <h2 className="text-base font-semibold">Schedule and video</h2>
 
         <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 p-4">
           <div>
@@ -298,7 +305,9 @@ function EditWebinar() {
           </div>
         )}
 
-        <div className="flex justify-end gap-2 pt-2">
+        </div>
+
+        <div className="flex justify-end gap-2 xl:col-span-2">
           <Link to="/dashboard/webinars/$id" params={{ id }}><Button type="button" variant="ghost">Cancel</Button></Link>
           <Button type="submit" disabled={busy} className="bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">
             {busy ? "Saving…" : "Save changes"}

@@ -189,7 +189,7 @@ function BillingPage() {
   const price = interval === "annual" ? config.pro_price_naira * 10 : config.pro_price_naira;
 
   return (
-    <div className="mx-auto max-w-3xl p-6 md:p-10">
+    <div className="w-full p-6 md:p-8">
       <div className="mb-8">
         <h1 className="text-3xl font-semibold tracking-tight">Billing</h1>
         <p className="mt-1 text-sm text-muted-foreground">Manage your Convo plan.</p>

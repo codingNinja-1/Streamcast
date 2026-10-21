@@ -96,7 +96,7 @@ function ContactPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl p-6 md:p-10">
+    <div className="w-full p-6 md:p-8">
       <h1 className="text-3xl font-semibold tracking-tight">Contact us</h1>
       <p className="mt-1 text-sm text-muted-foreground">
         Questions about a webinar, billing or anything else? Reach the Convo team on any of these.

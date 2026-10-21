@@ -493,13 +493,26 @@ function AttendeeLive() {
   );
 }
 
+// The host's price line, with ₦ added when it starts with a bare amount:
+// "30000" -> "₦30,000", "30,000 · one-time" -> "₦30,000 · one-time", "30k" -> "₦30k".
+// Anything already carrying a currency ("$49", "NGN 30,000") is left alone.
+function priceLine(note: string) {
+  const s = note.trim();
+  if (/[₦$£€]|\b(NGN|USD|GBP|EUR|KES|GHS|ZAR)\b/i.test(s)) return s;
+  const m = s.match(/^(\d[\d,]*(?:\.\d+)?)(k|m)?\b(.*)$/i);
+  if (!m) return s;
+  const n = Number(m[1].replace(/,/g, ""));
+  const amount = m[2] ? `${m[1]}${m[2].toLowerCase()}` : n.toLocaleString("en-NG", { minimumFractionDigits: m[1].includes(".") ? 2 : 0, maximumFractionDigits: 2 });
+  return `₦${amount}${m[3]}`;
+}
+
 // The offer under the video, shown once the Pay Now moment arrives.
 function OfferBar({ title, note, label, href, onClick }: { title: string; note: string | null; label: string; href: string; onClick: () => void }) {
   return (
     <div className="flex items-center gap-4 rounded-2xl border border-border bg-background/70 px-4 py-3 duration-500 animate-in fade-in slide-in-from-bottom-2 md:px-6 md:py-4">
       <div className="min-w-0 flex-1">
         <div className="truncate text-base font-bold tracking-tight md:text-lg">{title}</div>
-        {note && <div className="truncate text-sm text-muted-foreground">{note}</div>}
+        {note && <div className="truncate text-sm text-muted-foreground">{priceLine(note)}</div>}
       </div>
       <a
         href={href}

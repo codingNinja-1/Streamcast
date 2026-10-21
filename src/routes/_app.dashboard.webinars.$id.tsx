@@ -1728,7 +1728,7 @@ function WebinarDetail() {
                   <Input value={offerNote} onChange={(e) => setOfferNote(e.target.value)} placeholder="₦25,000 · one-time" maxLength={80} className="text-sm" />
                 </div>
               </div>
-              <p className="text-[11px] text-muted-foreground">Shown next to the button under the video. Without an offer name, the webinar title is used.</p>
+              <p className="text-[11px] text-muted-foreground">Shown next to the button under the video. Without an offer name, the webinar title is used. A price typed as a plain number gets ₦ added, e.g. 30000 shows as ₦30,000.</p>
               <div className="space-y-1.5">
                 <Label className="text-xs">Auto-show after (minutes)</Label>
                 <Input type="number" min="1" value={payAutoMin} onChange={(e) => setPayAutoMin(e.target.value)} placeholder="e.g. 20" className="text-sm" />

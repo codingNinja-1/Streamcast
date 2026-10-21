@@ -3,10 +3,11 @@ import {
   Outlet,
   Link,
   createRootRouteWithContext,
-  useRouter,
   HeadContent,
   Scripts,
+  type ErrorComponentProps,
 } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { Toaster } from "@/components/ui/sonner";
 
 import appCss from "../styles.css?url";
@@ -33,9 +34,34 @@ function NotFoundComponent() {
   );
 }
 
-function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
+// After a deploy, a tab that was already open still runs the old build. When it
+// navigates, it asks for the old build's page files, which no longer exist, and
+// the page fails to load. One full reload picks up the new build, so we do that
+// automatically (once a minute at most, so a real outage can't loop).
+const STALE_BUILD = /dynamically imported module|Importing a module script failed|Unable to preload CSS|Failed to load module script|ChunkLoadError|Loading chunk \d+ failed/i;
+const RELOAD_KEY = "convo_stale_reload_at";
+
+function reloadForNewBuild(): boolean {
+  try {
+    const last = Number(sessionStorage.getItem(RELOAD_KEY) || 0);
+    if (Date.now() - last < 60_000) return false;
+    sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+  } catch { /* storage blocked: still reload once */ }
+  window.location.reload();
+  return true;
+}
+
+function ErrorComponent({ error }: ErrorComponentProps) {
   console.error(error);
-  const router = useRouter();
+  const stale = STALE_BUILD.test(String((error as { message?: string })?.message ?? error));
+  const [reloading, setReloading] = useState(false);
+  useEffect(() => {
+    if (stale && reloadForNewBuild()) setReloading(true);
+  }, [stale]);
+
+  if (reloading) {
+    return <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">Updating Convo…</div>;
+  }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -48,10 +74,7 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
-            onClick={() => {
-              router.invalidate();
-              reset();
-            }}
+            onClick={() => window.location.reload()}
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
             Try again
@@ -121,6 +144,13 @@ function RootShell({ children }: { children: React.ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
+  // Vite reports a failed page-file load here before React ever sees it.
+  useEffect(() => {
+    const onPreloadError = (e: Event) => { if (reloadForNewBuild()) e.preventDefault(); };
+    window.addEventListener("vite:preloadError", onPreloadError);
+    return () => window.removeEventListener("vite:preloadError", onPreloadError);
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

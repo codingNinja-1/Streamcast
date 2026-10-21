@@ -1153,7 +1153,19 @@ function WeekStrip({ webinar, registrations }: { webinar: any; registrations: an
                   <div className="font-mono text-[11px] font-semibold tracking-[0.18em] text-muted-foreground">{dayLabel(o.starts_at, tz)}</div>
                   <div className="mt-2 text-2xl font-bold tracking-tight">{time(o.starts_at)}</div>
                   {live ? (
-                    <span className="mt-2 inline-block rounded-full bg-live px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-[0.15em] text-live-foreground">● LIVE</span>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <span className="inline-block rounded-full bg-live px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-[0.15em] text-live-foreground">● LIVE</span>
+                      {o.id !== "single" && (
+                        <Link
+                          to="/dashboard/webinars/$id/live"
+                          params={{ id: webinar.id }}
+                          search={{ occ: o.id }}
+                          className="inline-flex items-center gap-1 rounded-full border border-primary/50 px-2.5 py-0.5 text-xs font-semibold text-primary hover:bg-primary/10"
+                        >
+                          <Radio className="h-3 w-3" /> Watch
+                        </Link>
+                      )}
+                    </div>
                   ) : (
                     <div className="mt-1.5 text-sm text-muted-foreground">{o.count} registered</div>
                   )}
@@ -1202,8 +1214,45 @@ function StatusPills({ webinar, onTab }: { webinar: any; onTab: (t: Tab) => void
   );
 }
 
-// Host-only: where tonight's showing is, with the Pay Now moment marked.
-function NowPlaying({ occ, durationMin, payMin, payLabel }: { occ: Occ; durationMin: number; payMin: number | null; payLabel: string }) {
+// Every showing that's live right now. A long video on a tight daily schedule
+// overlaps (an 82-min video every 30 min = up to three at once), so each gets
+// its own bar and its own Watch button.
+function NowPlayingList({ webinar }: { webinar: any }) {
+  const { data: live } = useQuery({
+    queryKey: ["live-occs", webinar.id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("webinar_occurrences")
+        .select("id,starts_at,ends_at,status")
+        .eq("webinar_id", webinar.id)
+        .eq("status", "live")
+        .order("starts_at", { ascending: true });
+      return (data ?? []) as Occ[];
+    },
+    refetchInterval: 15_000,
+  });
+  if (!live?.length) return null;
+  const tz: string = webinar.timezone || "Africa/Lagos";
+  const time = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+  return (
+    <div className="space-y-3">
+      {live.map((o) => (
+        <NowPlaying
+          key={o.id}
+          occ={o}
+          label={live.length > 1 ? `${time(o.starts_at)} showing` : "Now playing"}
+          webinarId={webinar.id}
+          durationMin={webinar.duration_min}
+          payMin={webinar.pay_button_url ? webinar.pay_button_auto_minutes ?? null : null}
+          payLabel={webinar.pay_button_label || "Pay Now"}
+        />
+      ))}
+    </div>
+  );
+}
+
+// Host-only: where a live showing is, with the Pay Now moment marked.
+function NowPlaying({ occ, label, webinarId, durationMin, payMin, payLabel }: { occ: Occ; label: string; webinarId: string; durationMin: number; payMin: number | null; payLabel: string }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const iv = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(iv); }, []);
   const total = durationMin * 60;
@@ -1218,8 +1267,16 @@ function NowPlaying({ occ, durationMin, payMin, payLabel }: { occ: Occ; duration
     <div className="rounded-2xl border border-primary/40 bg-primary/5 p-4">
       <div className="mb-3 flex items-center gap-2">
         <span className="rounded-full bg-live px-2 py-0.5 font-mono text-[10px] font-bold tracking-[0.15em] text-live-foreground">● LIVE</span>
-        <span className="text-sm font-semibold">Now playing</span>
-        <span className="ml-auto font-mono text-xs text-muted-foreground">Only you see this</span>
+        <span className="text-sm font-semibold">{label}</span>
+        <span className="ml-auto hidden font-mono text-xs text-muted-foreground sm:inline">Only you see this</span>
+        <Link
+          to="/dashboard/webinars/$id/live"
+          params={{ id: webinarId }}
+          search={{ occ: occ.id }}
+          className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground hover:opacity-90 sm:ml-2"
+        >
+          <Radio className="h-3.5 w-3.5" /> Watch
+        </Link>
       </div>
       {payPct != null && (
         <div className="relative mb-1.5 h-4 font-mono text-[11px] tracking-wider text-foreground/80">
@@ -1764,14 +1821,7 @@ function WebinarDetail() {
 
           {tab === "showings" && (
             <>
-              {liveOcc && (
-                <NowPlaying
-                  occ={liveOcc}
-                  durationMin={webinar.duration_min}
-                  payMin={(webinar as any).pay_button_url ? (webinar as any).pay_button_auto_minutes ?? null : null}
-                  payLabel={(webinar as any).pay_button_label || "Pay Now"}
-                />
-              )}
+              {liveOcc && <NowPlayingList webinar={webinar} />}
               <section className="space-y-4">
                 <h2 className="font-mono text-xs font-semibold tracking-[0.18em] text-muted-foreground">
                   {(webinar as any).is_automated ? "NEXT SHOWINGS" : "SHOWING"}

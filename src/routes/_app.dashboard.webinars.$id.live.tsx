@@ -15,14 +15,22 @@ import { useViewerCount } from "@/hooks/use-viewer-count";
 import { priceLine } from "@/lib/webinar-display";
 import { Eye } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { z } from "zod";
 import { toast } from "sonner";
 
+// ?occ=<showing id> opens a specific showing. Daily webinars can have two
+// showings live at once (a long video, showings 30 minutes apart), and the host
+// or an admin picks which one to watch from the Showings tab.
+const Search = z.object({ occ: z.string().uuid().optional() });
+
 export const Route = createFileRoute("/_app/dashboard/webinars/$id/live")({
+  validateSearch: (s) => Search.parse(s),
   component: HostLive,
 });
 
 function HostLive() {
   const { id } = Route.useParams();
+  const { occ: pickedOcc } = Route.useSearch();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const fetchToken = useServerFn(getHostLiveKitToken);
@@ -70,9 +78,18 @@ function HostLive() {
 
   // For automated webinars: get the current live occurrence so we can end it when video finishes
   const { data: liveOccurrence } = useQuery({
-    queryKey: ["host-live-occ", id],
+    queryKey: ["host-live-occ", id, pickedOcc ?? null],
     enabled: !!webinar?.is_automated && !!webinar?.id,
     queryFn: async () => {
+      if (pickedOcc) {
+        const { data } = await supabase
+          .from("webinar_occurrences")
+          .select("id,starts_at,ends_at,status")
+          .eq("id", pickedOcc)
+          .eq("webinar_id", id)
+          .maybeSingle();
+        return data?.status === "live" ? { id: data.id, starts_at: data.starts_at, ends_at: data.ends_at } : null;
+      }
       const { data } = await supabase
         .rpc("get_current_live_occurrence", { _webinar_id: id })
         .maybeSingle();
@@ -295,7 +312,9 @@ function HostLive() {
         )}
         {webinar && <h1 className="min-w-0 truncate text-base font-bold tracking-tight md:text-xl">{webinar.title}</h1>}
         <div className="ml-auto flex shrink-0 items-center gap-3">
-          <span className="hidden font-mono text-[11px] tracking-[0.2em] text-muted-foreground lg:inline">HOST STUDIO</span>
+          <span className="hidden font-mono text-[11px] tracking-[0.2em] text-muted-foreground lg:inline">
+            HOST STUDIO{w?.is_automated && liveOccurrence ? ` · ${new Intl.DateTimeFormat("en-US", { timeZone: w.timezone || "Africa/Lagos", hour: "numeric", minute: "2-digit" }).format(new Date(liveOccurrence.starts_at))} SHOWING` : ""}
+          </span>
           {onAir && (
             <span className="inline-flex items-center gap-1.5 font-mono text-[11px] tracking-[0.2em] text-muted-foreground">
               <Eye className="h-3.5 w-3.5" /> {viewerCount.toLocaleString()}<span className="hidden sm:inline"> WATCHING</span>

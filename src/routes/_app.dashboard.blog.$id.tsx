@@ -301,7 +301,7 @@ function BlogEditor({ post }: { post: BlogPost | null }) {
         </div>
       </div>
 
-      <div className="sticky bottom-20 z-10 mt-8 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card/95 p-3 shadow-card backdrop-blur md:bottom-4">
+      <div className="sticky bottom-20 z-10 mt-8 flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-card/70/95 p-3 shadow-card backdrop-blur md:bottom-4">
         {isPublished ? (
           <>
             <Button onClick={() => save.mutate("published")} disabled={busy || !dirty}>

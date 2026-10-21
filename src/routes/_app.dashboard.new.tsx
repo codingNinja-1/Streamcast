@@ -16,6 +16,7 @@ import { slugify } from "@/lib/slug";
 import { parseYouTubeId } from "@/lib/youtube";
 import { fetchYouTubeDuration } from "@/lib/youtube.functions";
 import { createMuxUpload, deleteMuxAsset, getMuxUploadStatus } from "@/lib/mux.functions";
+import { PageHeader } from "@/components/page-header";
 
 export const Route = createFileRoute("/_app/dashboard/new")({
   component: NewWebinar,
@@ -229,12 +230,15 @@ function NewWebinar() {
       <Link to="/dashboard" className="mb-6 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="h-4 w-4" /> Back
       </Link>
-      <h1 className="text-3xl font-semibold tracking-tight">New webinar</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Create a one-time live session, or an automated webinar that runs on a recurring schedule.</p>
+      <PageHeader
+        eyebrow="CREATE"
+        title="New webinar"
+        subtitle="A one-time live session, or an automated webinar that runs on a recurring schedule."
+      />
 
       {/* Two columns on wide screens: the details on the left, the schedule on the right */}
       <form onSubmit={handleSubmit} className="mt-8 grid items-start gap-6 xl:grid-cols-2">
-        <div className="space-y-5 rounded-xl border border-border bg-card p-6 shadow-card">
+        <div className="space-y-5 rounded-2xl border border-border bg-card/70 p-6 shadow-card">
         <h2 className="text-base font-semibold">Details</h2>
         <div className="space-y-1.5">
           <Label htmlFor="title">Title</Label>
@@ -246,7 +250,7 @@ function NewWebinar() {
         </div>
         </div>
 
-        <div className="space-y-5 rounded-xl border border-border bg-card p-6 shadow-card">
+        <div className="space-y-5 rounded-2xl border border-border bg-card/70 p-6 shadow-card">
         <h2 className="text-base font-semibold">Schedule and video</h2>
 
         <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 p-4">

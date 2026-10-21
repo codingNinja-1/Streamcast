@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { formatScheduled } from "@/components/webinar-status";
 import { ShareButton } from "@/components/share-button";
 import { parseYouTubeId } from "@/lib/youtube";
+import { scheduleLine, thumbnailUrl } from "@/lib/webinar-display";
 import { fetchYouTubeDuration } from "@/lib/youtube.functions";
 import { createMuxUpload, getMuxUploadStatus, deleteMuxAsset, getMuxTranscript, type TranscriptCue } from "@/lib/mux.functions";
 import { getRecordings, promoteRecordingToReplay, finalizeRecording } from "@/lib/recording.functions";
@@ -85,7 +86,7 @@ function RecordingsSection({ webinarId }: { webinarId: string }) {
   }
 
   return (
-    <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+    <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
       <h2 className="mb-4 text-base font-semibold">Recordings</h2>
       <div className="space-y-3">
         {recordings.map((rec: any) => (
@@ -413,7 +414,7 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
   }
 
   return (
-    <div className="mt-6 rounded-xl border border-border bg-card p-6 shadow-card">
+    <div className="mt-6 rounded-2xl border border-border bg-card/70 p-6 shadow-card">
       <div className="mb-2 flex items-center gap-2">
         <Sparkles className="h-5 w-5 text-primary" />
         <h2 className="text-lg font-semibold">AI Simulated Chat</h2>
@@ -706,7 +707,7 @@ function HandoutsSection({ webinarId }: { webinarId: string }) {
   }
 
   return (
-    <div className="mt-6 rounded-xl border border-border bg-card p-6 shadow-card">
+    <div className="mt-6 rounded-2xl border border-border bg-card/70 p-6 shadow-card">
       <div className="mb-2 flex items-center gap-2">
         <FileText className="h-5 w-5 text-primary" />
         <h2 className="text-lg font-semibold">Handouts &amp; downloads</h2>
@@ -809,7 +810,7 @@ function PixelsSection({ webinarId, isPro, initialMeta, initialTikTok }: { webin
   }
 
   return (
-    <div className="mt-6 rounded-xl border border-border bg-card p-6 shadow-card">
+    <div className="mt-6 rounded-2xl border border-border bg-card/70 p-6 shadow-card">
       <div className="mb-2 flex items-center gap-2">
         <Target className="h-5 w-5 text-primary" />
         <h2 className="text-lg font-semibold">Ad tracking pixels</h2>
@@ -905,7 +906,7 @@ function SourcesSection({ registrations, publicUrl }: { registrations: RegRow[];
   const link = taggedLink(publicUrl, LINK_PLACES[place].source, LINK_PLACES[place].medium, campaign);
 
   return (
-    <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+    <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
       <div className="mb-1 flex items-center gap-2">
         <BarChart3 className="h-4 w-4 text-primary" />
         <h2 className="text-base font-semibold">Where registrations came from</h2>
@@ -993,7 +994,7 @@ function EmbedSection({ slug }: { slug: string }) {
   }
 
   return (
-    <div className="mt-6 rounded-xl border border-border bg-card p-6 shadow-card">
+    <div className="mt-6 rounded-2xl border border-border bg-card/70 p-6 shadow-card">
       <div className="mb-2 flex items-center gap-2">
         <Code2 className="h-5 w-5 text-primary" />
         <h2 className="text-lg font-semibold">Embed form</h2>
@@ -1070,37 +1071,6 @@ function EmbedSection({ slug }: { slug: string }) {
 
 type Occ = { id: string; starts_at: string; ends_at: string; status: string };
 
-// "EVERY NIGHT · 8:00 PM WAT", "DAILY · 4 SHOWINGS", "WEEKLY · SUN 8:00 PM"
-function scheduleLine(w: any) {
-  const tz: string = w.timezone || "Africa/Lagos";
-  const zone = tz === "Africa/Lagos" ? "WAT" : (new Intl.DateTimeFormat("en", { timeZone: tz, timeZoneName: "short" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value ?? tz);
-  const t12 = (hhmm: string) => {
-    const [h, m] = hhmm.split(":").map(Number);
-    return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
-  };
-  if (!w.is_automated) return w.scheduled_at ? formatScheduled(w.scheduled_at).toUpperCase() : "NOT SCHEDULED";
-  const r = w.recurrence ?? {};
-  if ((r.type === "daily" || r.type === "multi") && Array.isArray(r.times)) {
-    if (r.times.length === 1) {
-      const h = Number(String(r.times[0]).split(":")[0]);
-      return `${h >= 17 ? "EVERY NIGHT" : "EVERY DAY"} · ${t12(r.times[0])} ${zone}`;
-    }
-    return `DAILY · ${r.times.length} SHOWINGS · ${zone}`;
-  }
-  if (r.type === "weekly" && Array.isArray(r.slots)) {
-    const days = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
-    const first = r.slots.slice(0, 2).map((s: any) => `${days[s.dow]} ${t12(s.time)}`).join(", ");
-    return `WEEKLY · ${first}${r.slots.length > 2 ? ` +${r.slots.length - 2}` : ""} ${zone}`;
-  }
-  return "AUTOMATED";
-}
-
-function thumbnailUrl(w: any): string | null {
-  if (w.mux_playback_id) return `https://image.mux.com/${w.mux_playback_id}/thumbnail.jpg?width=480&time=15`;
-  const yt = w.youtube_url ? parseYouTubeId(w.youtube_url) : null;
-  if (yt) return `https://i.ytimg.com/vi/${yt}/hqdefault.jpg`;
-  return w.cover_url ?? null;
-}
 
 // "TONIGHT" / "TODAY" for today's showings, then the weekday, in the webinar's time zone.
 function dayLabel(iso: string, tz: string) {
@@ -1268,7 +1238,7 @@ function EmailsOverview({ webinarId }: { webinarId: string }) {
   }
   const label = (k: string) => k.startsWith("custom_") ? k.replace(/^custom_/, "").replace(/_[a-z0-9]+$/, "").replace(/_/g, " ") : k.replace(/_/g, " ");
   return (
-    <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+    <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-semibold">Emails for this webinar</h2>
         <Link to="/dashboard/emails"><Button variant="outline" size="sm"><Pencil className="mr-1 h-3.5 w-3.5" /> Edit emails or send one</Button></Link>
@@ -1789,7 +1759,7 @@ function WebinarDetail() {
               <StatusPills webinar={webinar} onTab={setTab} />
           {/* Description */}
           {webinar.description && (
-            <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+            <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
               <h2 className="mb-2 text-base font-semibold">Description</h2>
               <p className="whitespace-pre-line text-xs text-muted-foreground">{webinar.description}</p>
             </div>
@@ -1801,7 +1771,7 @@ function WebinarDetail() {
             <div className="grid gap-5 xl:grid-cols-2">
               <div className="min-w-0 space-y-5">
           {/* Video upload */}
-          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+          <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
             <div className="mb-2 flex items-center gap-2">
               <Film className="h-4 w-4 text-primary" />
               <h2 className="text-base font-semibold">Video (Mux)</h2>
@@ -1848,7 +1818,7 @@ function WebinarDetail() {
             <input ref={fileInputRef} type="file" accept="video/*" className="hidden" onChange={handleFileSelect} />
           </div>
           {/* YouTube */}
-          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+          <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
             <div className="mb-2 flex items-center gap-2">
               <Youtube className="h-4 w-4 text-primary" />
               <h2 className="text-base font-semibold">YouTube (fallback)</h2>
@@ -1881,7 +1851,7 @@ function WebinarDetail() {
             )}
           </div>
           {/* Simulated viewers */}
-          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+          <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
             <div className="mb-2 flex items-center gap-2">
               <Users className="h-4 w-4 text-primary" />
               <h2 className="text-base font-semibold">Simulated viewers</h2>
@@ -1943,7 +1913,7 @@ function WebinarDetail() {
               </div>
               <div className="min-w-0 space-y-5">
           {/* Pay Now Button */}
-          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+          <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
             <div className="mb-2 flex items-center gap-2">
               <CreditCard className="h-4 w-4 text-primary" />
               <h2 className="text-base font-semibold">Pay Now Button</h2>
@@ -1990,7 +1960,7 @@ function WebinarDetail() {
             <div className="space-y-5">
               <SourcesSection registrations={(registrations ?? []) as RegRow[]} publicUrl={publicUrl} />
           {/* Recent registrations */}
-          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+          <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
             <div className="mb-4 flex items-center justify-between gap-3">
               <h2 className="text-base font-semibold">Recent registrations</h2>
               <Button
@@ -2035,7 +2005,7 @@ function WebinarDetail() {
           {tab === "promote" && (
             <div className="space-y-5">
           {/* Registration link */}
-          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+          <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
             <h2 className="mb-3 text-base font-semibold">Registration page</h2>
             <div className="flex flex-wrap items-center gap-2">
               <code className="flex-1 truncate rounded-md bg-muted px-3 py-2 text-sm min-w-0">{publicUrl}</code>

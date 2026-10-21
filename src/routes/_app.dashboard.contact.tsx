@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Instagram, Mail, MessageCircle, Copy, Check, ExternalLink } from "lucide-react";
 import { useAppConfig } from "@/hooks/use-app-config";
 import { toast } from "sonner";
+import { PageHeader } from "@/components/page-header";
 
 export const Route = createFileRoute("/_app/dashboard/contact")({
   head: () => ({ meta: [{ title: "Contact us — Convo" }] }),
@@ -97,14 +98,15 @@ function ContactPage() {
 
   return (
     <div className="w-full p-6 md:p-8">
-      <h1 className="text-3xl font-semibold tracking-tight">Contact us</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Questions about a webinar, billing or anything else? Reach the Convo team on any of these.
-      </p>
+      <PageHeader
+        eyebrow="SUPPORT"
+        title="Contact us"
+        subtitle="Questions about a webinar, billing or anything else? Reach the Convo team on any of these."
+      />
 
       <div className="mt-8 grid gap-3 sm:grid-cols-2">
         {channels.map((c) => (
-          <div key={c.key} className="flex flex-col rounded-xl border border-border bg-card p-5 shadow-card">
+          <div key={c.key} className="flex flex-col rounded-2xl border border-border bg-card/70 p-5 shadow-card">
             <div className="flex items-center gap-3">
               <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg ${c.tint}`}>{c.icon}</span>
               <div className="min-w-0">

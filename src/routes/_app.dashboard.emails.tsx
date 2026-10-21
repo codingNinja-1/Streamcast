@@ -15,6 +15,7 @@ import { Mail, FileText, Plus, Trash2 } from "lucide-react";
 import { TEMPLATE_PLACEHOLDERS } from "@/lib/email-template";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
+import { PageHeader, StatTile } from "@/components/page-header";
 
 export const Route = createFileRoute("/_app/dashboard/emails")({
   component: EmailLog,
@@ -86,7 +87,7 @@ function ComposeSection() {
   }
 
   return (
-    <div className="mb-8 rounded-xl border border-border bg-card p-5 shadow-card">
+    <div className="mb-8 rounded-2xl border border-border bg-card/70 p-5 shadow-card">
       <div className="mb-3 flex items-center gap-2">
         <Mail className="h-4 w-4 text-primary" />
         <h2 className="text-base font-semibold">Compose email</h2>
@@ -405,7 +406,7 @@ function SequenceSection() {
   }
 
   return (
-    <div className="mb-8 rounded-xl border border-border bg-card p-5 shadow-card">
+    <div className="mb-8 rounded-2xl border border-border bg-card/70 p-5 shadow-card">
       <div className="mb-1 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <FileText className="h-4 w-4 text-primary" />
@@ -506,18 +507,24 @@ function EmailLog() {
 
   return (
     <div className="w-full p-6 md:p-8">
-      <div className="mb-6 flex items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Email log</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Automated confirmation, reminder, and custom emails sent for your webinars.
-          </p>
-        </div>
-        <div className="flex gap-2">
+      <PageHeader
+        eyebrow="EMAILS"
+        title="Email log"
+        subtitle="Confirmation, reminder and custom emails for your webinars."
+        actions={<>
           <Button onClick={sendDueNow} disabled={sending}>{sending ? "Sending…" : "Send due emails now"}</Button>
           <Button variant="outline" onClick={() => refetch()}>Refresh</Button>
+        </>}
+      />
+
+      {data && data.length > 0 && (
+        <div className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <StatTile label="SENT" value={data.filter((j) => j.sent_at).length} tone="good" hint="Delivered to the mail server" />
+          <StatTile label="WAITING" value={data.filter((j) => !j.sent_at && !j.error).length} hint="Scheduled to go out" />
+          <StatTile label="FAILED" value={data.filter((j) => !j.sent_at && j.error).length} tone={data.some((j) => !j.sent_at && j.error) ? "live" : "default"} hint="Hover a row to see why" />
+          <StatTile label="IN THIS LOG" value={data.length} hint="Most recent emails" />
         </div>
-      </div>
+      )}
 
       <ComposeSection />
       <SequenceSection />
@@ -525,11 +532,11 @@ function EmailLog() {
       {isLoading ? (
         <div className="text-muted-foreground">Loading…</div>
       ) : !data || data.length === 0 ? (
-        <div className="rounded-xl border border-border bg-card p-10 text-center text-muted-foreground">
+        <div className="rounded-2xl border border-border bg-card/70 p-10 text-center text-muted-foreground">
           No emails yet. Register for a webinar to generate one.
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <div className="overflow-hidden rounded-2xl border border-border bg-card/70">
           <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-sm">
             <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
@@ -551,11 +558,11 @@ function EmailLog() {
                   <td className="p-3 text-muted-foreground">{new Date(j.send_at).toLocaleString()}</td>
                   <td className="p-3">
                     {j.sent_at ? (
-                      <span className="text-success">Rendered</span>
+                      <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-500">Sent</span>
                     ) : j.error ? (
-                      <span className="text-destructive" title={j.error}>Error</span>
+                      <span className="rounded-full bg-destructive/15 px-2.5 py-0.5 text-xs font-semibold text-destructive" title={j.error}>Failed</span>
                     ) : (
-                      <span className="text-muted-foreground">Pending</span>
+                      <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">Waiting</span>
                     )}
                   </td>
                   <td className="p-3 text-right">

@@ -29,7 +29,8 @@ function BlogAdminList() {
     <div className="w-full p-6 md:p-8">
       <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Blog</h1>
+          <div className="mb-2 font-mono text-[11px] font-semibold tracking-[0.2em] text-muted-foreground">CONTENT</div>
+          <h1 className="font-display text-3xl font-bold tracking-tight md:text-4xl">Blog</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Posts appear at{" "}
             <a href="/blog" target="_blank" rel="noreferrer" className="text-primary underline">everconvo.com/blog</a>{" "}
@@ -51,7 +52,7 @@ function BlogAdminList() {
           <p className="text-sm text-muted-foreground">No posts yet. Write your first one.</p>
         </div>
       ) : (
-        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-card">
+        <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card/70 shadow-card">
           {posts.map((p) => (
             <li key={p.id} className="flex items-center gap-4 p-4">
               {p.cover_url ? (

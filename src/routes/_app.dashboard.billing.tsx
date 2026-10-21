@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner";
 import { Gift, Copy } from "lucide-react";
 import { useConvoPixel } from "@/hooks/use-convo-pixel";
+import { PageHeader } from "@/components/page-header";
 
 // Paystack appends ?reference=…&trxref=… to the callback URL.
 const search = z.object({
@@ -190,10 +191,11 @@ function BillingPage() {
 
   return (
     <div className="w-full p-6 md:p-8">
-      <div className="mb-8">
-        <h1 className="text-3xl font-semibold tracking-tight">Billing</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Manage your Convo plan.</p>
-      </div>
+      <PageHeader
+        eyebrow={isPro ? "YOUR PLAN · PRO" : "YOUR PLAN · FREE"}
+        title="Billing"
+        subtitle={isPro ? "You're on Pro. Manage how you pay below." : "Free to start. Upgrade when you want your webinar running on a schedule."}
+      />
 
       {checkout === "success" && sub?.status !== "active" && pollCount > 0 && (
         <div className="mb-6 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm">
@@ -245,10 +247,10 @@ function BillingPage() {
       )}
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className={`rounded-xl border p-6 shadow-card ${!isPro ? "border-primary bg-primary/5" : "border-border bg-card"}`}>
+        <div className={`rounded-2xl border p-6 ${!isPro ? "border-primary/50 bg-primary/5" : "border-border bg-card/70"}`}>
           <h2 className="text-lg font-semibold">Free</h2>
-          <p className="mt-1 text-2xl font-bold">₦0<span className="text-sm font-normal text-muted-foreground">/mo</span></p>
-          <ul className="mt-4 space-y-2 text-sm text-muted-foreground">
+          <p className="mt-2 font-display text-4xl font-bold tracking-tight">₦0<span className="text-sm font-normal text-muted-foreground">/mo</span></p>
+          <ul className="mt-5 space-y-2.5 text-sm text-muted-foreground [&>li]:flex [&>li]:gap-2.5 [&>li]:before:font-bold [&>li]:before:text-primary [&>li]:before:content-['✓']">
             <li>Unlimited live webinars</li>
             <li>Real-time chat</li>
             <li>Branded registration pages</li>
@@ -257,7 +259,7 @@ function BillingPage() {
           {!isPro && <div className="mt-4 text-xs font-medium text-primary">Current plan</div>}
         </div>
 
-        <div className={`rounded-xl border p-6 shadow-card ${isPro ? "border-primary bg-primary/5" : "border-primary bg-card"}`}>
+        <div className={`rounded-2xl border p-6 border-primary/70 bg-gradient-to-br from-primary/15 via-card to-card shadow-glow`}>
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <Sparkles className="h-4 w-4 text-primary" />
@@ -288,14 +290,14 @@ function BillingPage() {
           )}
 
           {interval === "annual" && showPlanPicker ? (
-            <p className="mt-2 text-2xl font-bold">
+            <p className="mt-2 font-display text-4xl font-bold tracking-tight">
               {formatNaira(config.pro_price_naira * 10)}<span className="text-sm font-normal text-muted-foreground">/yr</span>
               <span className="ml-2 align-middle text-xs font-medium text-emerald-500">save {formatNaira(config.pro_price_naira * 2)}</span>
             </p>
           ) : (
-            <p className="mt-2 text-2xl font-bold">{formatNaira(config.pro_price_naira)}<span className="text-sm font-normal text-muted-foreground">/mo</span></p>
+            <p className="mt-2 font-display text-4xl font-bold tracking-tight">{formatNaira(config.pro_price_naira)}<span className="text-sm font-normal text-muted-foreground">/mo</span></p>
           )}
-          <ul className="mt-4 space-y-2 text-sm text-muted-foreground">
+          <ul className="mt-5 space-y-2.5 text-sm text-muted-foreground [&>li]:flex [&>li]:gap-2.5 [&>li]:before:font-bold [&>li]:before:text-primary [&>li]:before:content-['✓']">
             <li>Everything in Free</li>
             <li>Automated webinars on a recurring schedule</li>
             <li>AI-generated replay chat</li>
@@ -352,7 +354,7 @@ function BillingPage() {
 
       {/* Refer & earn — only visible when the admin has activated the program */}
       {config.referral_enabled && referral?.code && (
-        <div className="mt-6 rounded-xl border border-border bg-card p-6 shadow-card">
+        <div className="mt-6 rounded-2xl border border-border bg-card/70 p-6 shadow-card">
           <div className="flex items-center gap-1.5">
             <Gift className="h-4 w-4 text-primary" />
             <h2 className="text-lg font-semibold">Refer &amp; earn</h2>

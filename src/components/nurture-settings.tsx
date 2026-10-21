@@ -70,7 +70,7 @@ export function NurtureSettings() {
   });
 
   return (
-    <div className="rounded-xl border border-border bg-card p-5 shadow-card md:col-span-2">
+    <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card md:col-span-2">
       <div className="mb-1 flex items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 text-lg font-semibold"><MailCheck className="h-4 w-4" /> Follow-up emails</h2>
         <Switch

@@ -18,6 +18,7 @@ import { adminEndWebinarSession, adminDeleteWebinar } from "@/lib/admin-webinars
 import { NurtureSettings } from "@/components/nurture-settings";
 import { whatsappLink } from "@/lib/phone";
 import { toast } from "sonner";
+import { PageHeader } from "@/components/page-header";
 
 function naira(kobo: number) {
   return `₦${(kobo / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
@@ -263,10 +264,7 @@ function AdminPage() {
 
   return (
     <div className="w-full p-6 md:p-8">
-      <div className="mb-6">
-        <h1 className="text-3xl font-semibold tracking-tight">Admin</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Platform-wide view across all hosts.</p>
-      </div>
+      <PageHeader eyebrow="PLATFORM" title="Admin" subtitle="Platform-wide view across all hosts." />
 
       <nav className="-mx-6 mb-8 overflow-x-auto border-b border-border px-6 md:mx-0 md:px-0" aria-label="Admin sections">
         <div className="flex min-w-max gap-1">
@@ -300,7 +298,7 @@ function AdminPage() {
         <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><TrendingUp className="h-4 w-4" /> Launch metrics</h2>
         <div className="mb-8 grid gap-4 md:grid-cols-2">
           {/* Activation funnel */}
-          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+          <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
             <div className="mb-4 text-xs font-medium uppercase tracking-wide text-muted-foreground">Activation funnel</div>
             <div className="space-y-3">
               {funnel.map((stage, i) => {
@@ -326,7 +324,7 @@ function AdminPage() {
           </div>
 
           {/* Weekly trends */}
-          <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+          <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
             <WeeklyBars title="New signups · last 8 weeks" values={signupWeeks} format={(v) => String(v)} />
             <div className="mt-5 border-t border-border pt-4">
               <WeeklyBars title="Revenue · last 8 weeks" values={revenueWeeks} format={(v) => (v ? naira(v) : "₦0")} />
@@ -422,7 +420,7 @@ function AdminPage() {
           </div>
         )}
         {billing && billing.transactions.length > 0 && (
-          <div className="mb-8 overflow-hidden rounded-xl border border-border bg-card">
+          <div className="mb-8 overflow-hidden rounded-2xl border border-border bg-card/70">
             <div className="border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium uppercase text-muted-foreground">
               Recent transactions
             </div>
@@ -485,7 +483,7 @@ function AdminPage() {
                   ))}
                 </div>
               </div>
-              <div className="mb-8 overflow-hidden rounded-xl border border-border bg-card">
+              <div className="mb-8 overflow-hidden rounded-2xl border border-border bg-card/70">
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[780px] text-sm">
                     <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
@@ -541,7 +539,7 @@ function AdminPage() {
             <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><Gift className="h-4 w-4" /> Referrals</h2>
             <div className="mb-8 space-y-3">
               {referralAudit!.map((r) => (
-                <div key={r.referrerId} className="overflow-hidden rounded-xl border border-border bg-card">
+                <div key={r.referrerId} className="overflow-hidden rounded-2xl border border-border bg-card/70">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-4 py-2.5">
                     <div className="flex items-center gap-2 text-sm">
                       <span className="font-medium">{r.referrerEmail}</span>
@@ -579,7 +577,7 @@ function AdminPage() {
         <>
         {/* All webinars */}
         <h2 className="mb-3 text-lg font-semibold">All webinars</h2>
-        <div className="mb-8 overflow-hidden rounded-xl border border-border bg-card">
+        <div className="mb-8 overflow-hidden rounded-2xl border border-border bg-card/70">
           <div className="overflow-x-auto">
           <table className="w-full min-w-[640px] text-sm">
             <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
@@ -676,7 +674,7 @@ function AdminPage() {
           />
         </div>
         {emailFilter && (
-          <div className="overflow-hidden rounded-xl border border-border bg-card">
+          <div className="overflow-hidden rounded-2xl border border-border bg-card/70">
             <div className="border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium uppercase text-muted-foreground">
               {emailFilter} emails ({filteredEmails.length})
             </div>
@@ -760,7 +758,7 @@ function ContactLinksSettings() {
   );
 
   return (
-    <div className="rounded-xl border border-border bg-card p-5 shadow-card md:col-span-2">
+    <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card md:col-span-2">
       <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold"><LifeBuoy className="h-4 w-4" /> Contact links</h2>
       <p className="mb-4 text-xs text-muted-foreground">Shown to hosts on the Contact us page. Leave a field empty to hide that channel.</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -797,7 +795,7 @@ function MarketingPixelSettings() {
   });
 
   return (
-    <div className="rounded-xl border border-border bg-card p-5 shadow-card md:col-span-2">
+    <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card md:col-span-2">
       <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold"><Target className="h-4 w-4" /> Marketing pixels</h2>
       <p className="mb-4 text-xs text-muted-foreground">
         Convo's own ad pixels, for your Instagram and TikTok ads. They track homepage visits, signups and Pro purchases. Paste only the ID. Leave empty to turn off.
@@ -851,7 +849,7 @@ function AdminSettings() {
   return (
     <div className="mb-8 grid gap-4 md:grid-cols-2">
       {/* Pricing */}
-      <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+      <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
         <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold"><Settings className="h-4 w-4" /> Pricing</h2>
         <p className="mb-4 text-xs text-muted-foreground">Sets the Pro price shown everywhere and used at checkout.</p>
         <label className="text-xs font-medium text-muted-foreground">Pro plan price (₦ / month)</label>
@@ -870,7 +868,7 @@ function AdminSettings() {
       </div>
 
       {/* Referral program */}
-      <div className="rounded-xl border border-border bg-card p-5 shadow-card">
+      <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
         <div className="mb-1 flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-lg font-semibold"><Gift className="h-4 w-4" /> Referral program</h2>
           <div className="flex items-center gap-2">
@@ -913,7 +911,7 @@ function AdminSettings() {
       <MarketingPixelSettings />
 
       {/* Broadcast banner */}
-      <div className="rounded-xl border border-border bg-card p-5 shadow-card md:col-span-2">
+      <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card md:col-span-2">
         <div className="mb-1 flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-lg font-semibold"><Megaphone className="h-4 w-4" /> Broadcast banner</h2>
           <div className="flex items-center gap-2">

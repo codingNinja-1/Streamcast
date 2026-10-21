@@ -20,8 +20,8 @@ async function assertAdmin(accessToken: string) {
   return userId;
 }
 
-// Sends the follow-up emails (or one of them) to the calling admin, so they
-// can be checked in a real inbox.
+// Sends the follow-up emails (or one of them) to the calling admin, or to an
+// address they give, so they can be checked in a real inbox.
 export const sendNurtureTestEmails = createServerFn({ method: "POST" })
   .inputValidator(z.object({
     accessToken: z.string().min(1),

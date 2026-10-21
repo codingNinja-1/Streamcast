@@ -144,7 +144,7 @@ function TemplateEditor({ template, priceNaira, onSaved, onTest, testing }: {
 
   const save = useMutation({
     mutationFn: async () => {
-      if (!form.subject.trim() || !form.body.trim() || !form.cta_label.trim()) throw new Error("Subject, body and link text can't be empty.");
+      if (!form.subject.trim() || !form.body.trim()) throw new Error("Subject and body can't be empty.");
       const { error } = await supabase
         .from("nurture_templates" as any)
         .update({
@@ -206,7 +206,7 @@ function TemplateEditor({ template, priceNaira, onSaved, onTest, testing }: {
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="text-xs font-medium text-muted-foreground" htmlFor={`n-cta-${template.step}`}>Link text <span className="font-normal">· shown before the link, e.g. "Upgrade here"</span></label>
+            <label className="text-xs font-medium text-muted-foreground" htmlFor={`n-cta-${template.step}`}>Link text <span className="font-normal">· shown before the link, e.g. "Upgrade here". Leave empty to send with no link.</span></label>
             <Input id={`n-cta-${template.step}`} value={form.cta_label} onChange={(e) => set("cta_label", e.target.value)} maxLength={60} className="mt-1.5" />
           </div>
           <div>

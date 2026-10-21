@@ -87,6 +87,8 @@ function bodyHtml(body: string) {
 export function renderNurtureEmail(t: NurtureTemplate, opts: { vars: Record<string, string>; origin: string; unsubscribeUrl: string }) {
   const subject = fill(t.subject, opts.vars);
   const ctaUrl = `${opts.origin}${CTA_TARGETS[t.cta_target]?.path ?? CTA_TARGETS.billing.path}`;
+  // Empty link text sends the email with no link at all, only the reply ask.
+  const ctaLabel = fill(t.cta_label, opts.vars).trim();
   const greet = opts.vars.first_name && opts.vars.first_name !== "there" ? `Hi ${escapeHtml(opts.vars.first_name)},` : "Hi there,";
   const body = bodyHtml(fill(t.body, opts.vars));
 
@@ -97,7 +99,7 @@ export function renderNurtureEmail(t: NurtureTemplate, opts: { vars: Record<stri
 <div style="${TEXT}">
 <p style="${P}">${greet}</p>
 ${body.main}
-<p style="${P}">${escapeHtml(fill(t.cta_label, opts.vars))}: <a href="${ctaUrl}">${ctaUrl}</a></p>
+${ctaLabel ? `<p style="${P}">${escapeHtml(ctaLabel)}: <a href="${ctaUrl}">${ctaUrl}</a></p>` : ""}
 <p style="${P}">${NURTURE_SENDER.name}<br>Convo</p>
 ${body.ps}
 <p style="${P}color:#6B7280;">Don't want these emails? <a href="${opts.unsubscribeUrl}" style="color:#6B7280;">Unsubscribe</a>.</p>

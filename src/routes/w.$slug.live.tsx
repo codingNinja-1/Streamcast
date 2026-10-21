@@ -16,7 +16,10 @@ import { useViewerCount } from "@/hooks/use-viewer-count";
 import { simulatedViewerCount, seedFromId } from "@/lib/simulated-viewers";
 import { priceLine } from "@/lib/webinar-display";
 
-const Search = z.object({ t: z.string().optional() });
+// t: the registrant's personal join token. occ: a shared showing — the Share
+// button adds it so whoever opens the link joins the same showing, at the same
+// point in the video, instead of whichever overlapping showing started last.
+const Search = z.object({ t: z.string().optional(), occ: z.string().uuid().optional().catch(undefined) });
 
 export const Route = createFileRoute("/w/$slug/live")({
   validateSearch: (s) => Search.parse(s),
@@ -61,7 +64,7 @@ function AttendeeLive() {
   useEffect(() => {
     trackWebinarEvent(slug, "ViewContent");
   }, [slug]);
-  const { t } = Route.useSearch();
+  const { t, occ: sharedOccId } = Route.useSearch();
   const fetchToken = useServerFn(getAttendeeLiveKitToken);
 
   const { data: webinar, isLoading: loadingWebinar, error: webinarError } = useQuery({
@@ -114,6 +117,22 @@ function AttendeeLive() {
     queryFn: async () => {
       const { data } = await supabase
         .rpc("get_current_live_occurrence", { _webinar_id: webinar!.id })
+        .maybeSingle();
+      return data as { id: string; starts_at: string; ends_at: string; status: string; live_started_at: string | null } | null;
+    },
+    refetchInterval: 10000,
+  });
+
+  // The showing named in a shared link, if it's still running.
+  const { data: sharedOcc } = useQuery({
+    queryKey: ["shared-occ", webinar?.id, sharedOccId],
+    enabled: !!webinar?.is_automated && !!webinar?.id && !!sharedOccId && !t,
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("webinar_occurrences")
+        .select("id, starts_at, ends_at, status, live_started_at")
+        .eq("id", sharedOccId!)
+        .eq("webinar_id", webinar!.id)
         .maybeSingle();
       return data as { id: string; starts_at: string; ends_at: string; status: string; live_started_at: string | null } | null;
     },
@@ -207,12 +226,12 @@ function AttendeeLive() {
 
   // Which occurrence to play. An attendee who joined via a registration token
   // is pinned to THEIR OWN slot — they wait for it and are never dropped into
-  // an earlier showing that happens to be live. Only token-less viewers fall
-  // back to whatever occurrence is currently live.
+  // an earlier showing that happens to be live. Token-less viewers join the
+  // showing from a shared link while it runs, otherwise whatever is live now.
   const hasOwnOccurrence = !!t && !!webinar?.is_automated;
   const liveOccToPlay = hasOwnOccurrence
     ? (regInfo?.status === "live" ? regInfo : null)
-    : (liveOccurrence ?? null);
+    : (sharedOcc?.status === "live" ? sharedOcc : (liveOccurrence ?? null));
 
   // Which occurrence the pre-show countdown targets (and may client-side start).
   // Token holders wait for THEIR slot; token-less viewers wait for the webinar's
@@ -341,9 +360,10 @@ function AttendeeLive() {
   }
 
   const isLoading = loadingWebinar || (canFetchToken && loadingToken);
+  // Shares the showing this viewer is watching (never their personal token).
   const shareUrl =
     typeof window !== "undefined"
-      ? `${window.location.origin}/w/${slug}${isSimulated ? "/live" : ""}`
+      ? `${window.location.origin}/w/${slug}${isSimulated ? "/live" : ""}${isSimulated && webinar?.is_automated && liveOccToPlay ? `?occ=${liveOccToPlay.id}` : ""}`
       : "";
 
   // Non-simulated webinars require a join token. Surface a clear message.

@@ -283,8 +283,9 @@ function HostLive() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  // Points at the showing on screen, so people join at the same moment.
   const shareUrl = webinar
-    ? `${window.location.origin}/w/${webinar.slug}${isSimulated ? "/live" : ""}`
+    ? `${window.location.origin}/w/${webinar.slug}${isSimulated ? "/live" : ""}${isSimulated && (webinar as any).is_automated && liveOccurrence ? `?occ=${liveOccurrence.id}` : ""}`
     : "";
   const isLoading = loadingWebinar || (!isSimulated && loadingToken);
   const error = webinarError || tokenError;

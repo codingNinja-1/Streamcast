@@ -55,17 +55,20 @@ function escapeHtml(s: string) {
 const inline = (s: string) =>
   escapeHtml(s)
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-    .replace(/\[(.+?)\]\((https?:[^)\s]+)\)/g, '<a href="$2" style="color:#0072E8;">$1</a>');
+    .replace(/\[(.+?)\]\((https?:[^)\s]+)\)/g, '<a href="$2">$1</a>');
+
+// Close to what Gmail itself sends when you type a message.
+const TEXT = "font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#222222;";
+const P = "margin:0 0 14px;";
 
 // Blank lines separate paragraphs; a run of lines starting with "- " is a list.
 function chunkHtml(chunk: string) {
-  const p = "margin:0 0 16px;font-size:16px;line-height:1.6;color:#1F2937;";
   const lines = chunk.split("\n");
   if (lines.every((l) => /^\s*[-*]\s+/.test(l))) {
-    const items = lines.map((l) => `<li style="margin:0 0 8px;">${inline(l.replace(/^\s*[-*]\s+/, ""))}</li>`).join("");
-    return `<ul style="margin:0 0 16px;padding-left:22px;font-size:16px;line-height:1.6;color:#1F2937;">${items}</ul>`;
+    const items = lines.map((l) => `<li style="margin:0 0 6px;">${inline(l.replace(/^\s*[-*]\s+/, ""))}</li>`).join("");
+    return `<ul style="margin:0 0 14px;padding-left:22px;">${items}</ul>`;
   }
-  return `<p style="${p}">${lines.map(inline).join("<br>")}</p>`;
+  return `<p style="${P}">${lines.map(inline).join("<br>")}</p>`;
 }
 
 // Splits the body into the main text and any "P.S." paragraphs, which go
@@ -79,37 +82,26 @@ function bodyHtml(body: string) {
   };
 }
 
-// Deliberately plain: white page, no card or coloured frame, one logo and one
-// button. Heavily designed layouts are what Gmail files under Promotions.
+// Written to look like a note someone typed, because designed layouts (logos,
+// buttons, hidden preview text) are what Gmail files under Promotions.
 export function renderNurtureEmail(t: NurtureTemplate, opts: { vars: Record<string, string>; origin: string; unsubscribeUrl: string }) {
   const subject = fill(t.subject, opts.vars);
-  const preheader = fill(t.preheader, opts.vars);
   const ctaUrl = `${opts.origin}${CTA_TARGETS[t.cta_target]?.path ?? CTA_TARGETS.billing.path}`;
   const greet = opts.vars.first_name && opts.vars.first_name !== "there" ? `Hi ${escapeHtml(opts.vars.first_name)},` : "Hi there,";
-  const p = "margin:0 0 16px;font-size:16px;line-height:1.6;color:#1F2937;";
   const body = bodyHtml(fill(t.body, opts.vars));
 
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(subject)}</title></head>
-<body style="margin:0;padding:0;background:#FFFFFF;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(preheader)}&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;</div>
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="padding:28px 20px;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;">
-      <tr><td style="padding:0 0 24px;"><img src="${opts.origin}/logo-email.png" alt="Convo" height="28" style="height:28px;border:0;display:block;"></td></tr>
-      <tr><td>
-        <p style="${p}">${greet}</p>
-        ${body.main}
-        <table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 24px;"><tr><td style="border-radius:8px;background:#0072E8;">
-          <a href="${ctaUrl}" style="display:inline-block;padding:12px 22px;font-size:16px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:8px;">${escapeHtml(fill(t.cta_label, opts.vars))}</a>
-        </td></tr></table>
-        <p style="${p}">${NURTURE_SENDER.name}<br><span style="color:#6B7280;">Convo</span></p>
-        ${body.ps}
-      </td></tr>
-      <tr><td style="padding:16px 0 0;border-top:1px solid #E5E7EB;font-size:12px;line-height:1.6;color:#9CA3AF;">
-        You're getting this because you created a Convo account. Just reply to reach us.
-        <a href="${opts.unsubscribeUrl}" style="color:#9CA3AF;text-decoration:underline;">Unsubscribe</a>
-      </td></tr>
-    </table>
-  </td></tr></table>
+  // No logo, no button, no hidden preview text, no styled footer: the inbox
+  // preview is simply the first lines of the note, as in a typed email.
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(subject)}</title></head>
+<body style="margin:0;padding:16px;">
+<div style="${TEXT}">
+<p style="${P}">${greet}</p>
+${body.main}
+<p style="${P}">${escapeHtml(fill(t.cta_label, opts.vars))}: <a href="${ctaUrl}">${ctaUrl}</a></p>
+<p style="${P}">${NURTURE_SENDER.name}<br>Convo</p>
+${body.ps}
+<p style="${P}color:#6B7280;">Don't want these emails? <a href="${opts.unsubscribeUrl}" style="color:#6B7280;">Unsubscribe</a>.</p>
+</div>
 </body></html>`;
   return { subject, html };
 }

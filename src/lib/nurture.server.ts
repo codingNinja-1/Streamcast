@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { sendSmtpMail } from "@/lib/smtp";
+import { getNurtureSmtpConfig, sendSmtpMail } from "@/lib/smtp";
 import { NURTURE_SENDER, nurtureVars, renderNurtureEmail, type NurtureTemplate } from "@/lib/nurture-emails";
 
 // Follow-up emails to hosts who signed up but aren't on Pro. Called from the
@@ -68,11 +68,17 @@ async function sendTemplate(t: NurtureTemplate, to: string, userId: string, vars
     subject: subjectPrefix + subject,
     html,
     fromName: NURTURE_SENDER.fromName,
+    account: "nurture",
     headers: {
       "List-Unsubscribe": `<${unsub}>, <mailto:hello@everconvo.com?subject=unsubscribe>`,
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
     },
   });
+}
+
+// The address follow-ups currently go out from, for the admin's test toast.
+export function nurtureFromAddress() {
+  return getNurtureSmtpConfig(NURTURE_SENDER.fromName)?.from.match(/<([^>]+)>/)?.[1] ?? null;
 }
 
 // Sends the sequence (or one step of it) to one address, an admin's, labelled

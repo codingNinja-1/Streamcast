@@ -1,12 +1,13 @@
 import nodemailer, { type Transporter } from "nodemailer";
 
-let _transporter: Transporter | undefined;
-let _transporterKey: string | undefined;
+// One pooled transporter per mailbox (hello@ and the personal follow-up mailbox).
+const _transporters = new Map<string, Transporter>();
 
 function getSmtpTransporter(opts: { host: string; port: number; user: string; password: string }): Transporter {
   const key = `${opts.host}:${opts.port}:${opts.user}`;
-  if (_transporter && _transporterKey === key) return _transporter;
-  _transporter = nodemailer.createTransport({
+  const existing = _transporters.get(key);
+  if (existing) return existing;
+  const transporter = nodemailer.createTransport({
     host: opts.host,
     port: opts.port,
     secure: opts.port === 465,
@@ -20,8 +21,8 @@ function getSmtpTransporter(opts: { host: string; port: number; user: string; pa
     greetingTimeout: 10_000,
     socketTimeout: 10_000,
   });
-  _transporterKey = key;
-  return _transporter;
+  _transporters.set(key, transporter);
+  return transporter;
 }
 
 export function getSmtpConfigFromEnv() {
@@ -32,6 +33,17 @@ export function getSmtpConfigFromEnv() {
   const from = process.env.SMTP_FROM;
   if (!host || !port || !user || !password || !from) return null;
   return { host, port: Number(port), user, password, from };
+}
+
+// Follow-up (sales) emails go out from a person's own mailbox, kept apart from
+// hello@, which sends sign-up confirmations and webinar reminders. Falls back
+// to hello@ until SMTP_NURTURE_USER and SMTP_NURTURE_PASSWORD are set.
+export function getNurtureSmtpConfig(fromName: string) {
+  const main = getSmtpConfigFromEnv();
+  const user = process.env.SMTP_NURTURE_USER;
+  const password = process.env.SMTP_NURTURE_PASSWORD;
+  if (!main || !user || !password) return main;
+  return { ...main, user, password, from: `${fromName} <${user}>` };
 }
 
 // Plain-text alternative for an HTML email. HTML-only messages are a common
@@ -58,8 +70,9 @@ export function htmlToText(html: string): string {
 }
 
 // fromName overrides the display name in SMTP_FROM; the address stays the same.
-export async function sendSmtpMail(opts: { to: string; subject: string; html: string; headers?: Record<string, string>; fromName?: string }): Promise<{ ok: boolean; error?: string }> {
-  const config = getSmtpConfigFromEnv();
+// `account: "nurture"` sends from the personal follow-up mailbox instead.
+export async function sendSmtpMail(opts: { to: string; subject: string; html: string; headers?: Record<string, string>; fromName?: string; account?: "nurture" }): Promise<{ ok: boolean; error?: string }> {
+  const config = opts.account === "nurture" ? getNurtureSmtpConfig(opts.fromName ?? "Convo") : getSmtpConfigFromEnv();
   if (!config) {
     return { ok: false, error: "Email delivery not configured (missing SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASSWORD/SMTP_FROM)" };
   }

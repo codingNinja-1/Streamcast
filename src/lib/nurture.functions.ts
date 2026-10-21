@@ -3,7 +3,7 @@ import { getRequest } from "@tanstack/react-start/server";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { sendNurtureTests } from "@/lib/nurture.server";
+import { nurtureFromAddress, sendNurtureTests } from "@/lib/nurture.server";
 import type { Database } from "@/integrations/supabase/types";
 
 async function assertAdmin(accessToken: string) {
@@ -36,5 +36,5 @@ export const sendNurtureTestEmails = createServerFn({ method: "POST" })
     const results = await sendNurtureTests({ to: email, userId, firstName, origin, step: data.step });
     const failed = results.filter((r) => !r.ok);
     if (failed.length) throw new Error(failed[0].error ?? "Some test emails failed to send.");
-    return { sent: results.length, to: email };
+    return { sent: results.length, to: email, from: nurtureFromAddress() };
   });

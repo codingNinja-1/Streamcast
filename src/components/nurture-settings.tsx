@@ -63,7 +63,7 @@ export function NurtureSettings() {
       if (!accessToken) throw new Error("Sign in again to send a test.");
       return sendTests({ data: { accessToken, step } });
     },
-    onSuccess: (r) => toast.success(r.sent === 1 ? `Test sent to ${r.to}` : `Sent ${r.sent} test emails to ${r.to}`),
+    onSuccess: (r) => toast.success(`${r.sent === 1 ? `Test sent to ${r.to}` : `Sent ${r.sent} test emails to ${r.to}`}${r.from ? `, from ${r.from}` : ""}`),
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -135,10 +135,16 @@ function TemplateEditor({ template, priceNaira, onSaved, onTest, testing }: {
     const origin = typeof window === "undefined" ? "https://everconvo.com" : window.location.origin;
     return renderNurtureEmail(form, { vars: nurtureVars({ origin, priceNaira, firstName: "Ada" }), origin, unsubscribeUrl: "#" });
   }, [form, priceNaira]);
+  // Gmail shows the start of the message after the subject.
+  const inboxPreview = useMemo(() => {
+    if (typeof DOMParser === "undefined") return "";
+    const text = new DOMParser().parseFromString(preview.html, "text/html").body.textContent ?? "";
+    return text.replace(/\s+/g, " ").trim().slice(0, 140);
+  }, [preview.html]);
 
   const save = useMutation({
     mutationFn: async () => {
-      if (!form.subject.trim() || !form.body.trim() || !form.cta_label.trim()) throw new Error("Subject, body and button text can't be empty.");
+      if (!form.subject.trim() || !form.body.trim() || !form.cta_label.trim()) throw new Error("Subject, body and link text can't be empty.");
       const { error } = await supabase
         .from("nurture_templates" as any)
         .update({
@@ -184,10 +190,6 @@ function TemplateEditor({ template, priceNaira, onSaved, onTest, testing }: {
           </div>
         </div>
         <div>
-          <label className="text-xs font-medium text-muted-foreground" htmlFor={`n-pre-${template.step}`}>Preview text <span className="font-normal">· the grey line shown after the subject in the inbox</span></label>
-          <Input id={`n-pre-${template.step}`} value={form.preheader} onChange={(e) => set("preheader", e.target.value)} maxLength={200} className="mt-1.5" />
-        </div>
-        <div>
           <label className="text-xs font-medium text-muted-foreground" htmlFor={`n-body-${template.step}`}>Email body <span className="font-normal">· a greeting with their first name is added at the top</span></label>
           <Textarea id={`n-body-${template.step}`} ref={bodyRef} value={form.body} onChange={(e) => set("body", e.target.value)} rows={16} className="mt-1.5 font-mono text-sm leading-relaxed md:text-sm" />
           <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
@@ -204,11 +206,11 @@ function TemplateEditor({ template, priceNaira, onSaved, onTest, testing }: {
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
-            <label className="text-xs font-medium text-muted-foreground" htmlFor={`n-cta-${template.step}`}>Button text</label>
+            <label className="text-xs font-medium text-muted-foreground" htmlFor={`n-cta-${template.step}`}>Link text <span className="font-normal">· shown before the link, e.g. "Upgrade here"</span></label>
             <Input id={`n-cta-${template.step}`} value={form.cta_label} onChange={(e) => set("cta_label", e.target.value)} maxLength={60} className="mt-1.5" />
           </div>
           <div>
-            <label className="text-xs font-medium text-muted-foreground" htmlFor={`n-tgt-${template.step}`}>Button goes to</label>
+            <label className="text-xs font-medium text-muted-foreground" htmlFor={`n-tgt-${template.step}`}>Link goes to</label>
             <select id={`n-tgt-${template.step}`} value={form.cta_target} onChange={(e) => set("cta_target", e.target.value as CtaTarget)}
               className="mt-1.5 h-9 w-full rounded-md border border-input bg-background px-3 text-sm">
               {(Object.keys(CTA_TARGETS) as CtaTarget[]).map((k) => <option key={k} value={k}>{CTA_TARGETS[k].label}</option>)}
@@ -227,7 +229,7 @@ function TemplateEditor({ template, priceNaira, onSaved, onTest, testing }: {
       <div className="min-w-0">
         <div className="mb-1.5 rounded-t-lg border border-b-0 border-border bg-background px-3 py-2">
           <div className="truncate text-sm font-semibold">{preview.subject}</div>
-          <div className="truncate text-xs text-muted-foreground">{form.preheader}</div>
+          <div className="truncate text-xs text-muted-foreground">{inboxPreview}</div>
         </div>
         <iframe title="Email preview" srcDoc={preview.html} sandbox="" className="h-[560px] w-full rounded-b-lg border border-border bg-white" />
         <p className="mt-1 text-[11px] text-muted-foreground">Preview uses the name "Ada" and your current Pro price.</p>

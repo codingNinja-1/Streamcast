@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { useAppConfig } from "@/hooks/use-app-config";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Logo, LogoMark } from "@/components/brand-logo";
@@ -20,6 +20,14 @@ export function AppShell() {
   useEffect(() => {
     try { setCollapsed(localStorage.getItem("convo_sidebar_collapsed") === "1"); } catch { /* ignore */ }
   }, []);
+  // A collapsed sidebar opens over the page while the mouse is on it. Short
+  // delays stop it flickering when the pointer just passes across.
+  const [peek, setPeek] = useState(false);
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const peekIn = () => { clearTimeout(peekTimer.current); peekTimer.current = setTimeout(() => setPeek(true), 120); };
+  const peekOut = () => { clearTimeout(peekTimer.current); peekTimer.current = setTimeout(() => setPeek(false), 200); };
+  useEffect(() => () => clearTimeout(peekTimer.current), []);
+  const wide = !collapsed || peek;
 
   useEffect(() => {
     if (!loading && !user) {
@@ -56,6 +64,7 @@ export function AppShell() {
   if (isLive) return <Outlet />;
 
   function toggleCollapsed() {
+    setPeek(false);
     setCollapsed((c) => {
       try { localStorage.setItem("convo_sidebar_collapsed", c ? "0" : "1"); } catch { /* ignore */ }
       return !c;
@@ -69,47 +78,54 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
-      {/* Desktop sidebar: full, or collapsed to icons (remembered per browser) */}
+      {/* Desktop sidebar: full, or collapsed to icons (remembered per browser).
+          The outer slot holds the layout width; a collapsed sidebar opens over
+          the page on hover without pushing the content. */}
+      <div className={`sticky top-0 z-40 hidden h-screen shrink-0 transition-[width] duration-200 md:block ${collapsed ? "w-[68px]" : "w-60"}`}>
       <aside
-        className={`sticky top-0 hidden h-screen shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-200 md:flex ${collapsed ? "w-[68px] p-3" : "w-60 p-4"}`}
+        onMouseEnter={collapsed ? peekIn : undefined}
+        onMouseLeave={collapsed ? peekOut : undefined}
+        className={`absolute inset-y-0 left-0 z-50 flex flex-col overflow-hidden border-r border-sidebar-border bg-sidebar transition-[width,box-shadow] duration-200 ${wide ? "w-60 p-4" : "w-[68px] p-3"} ${collapsed && peek ? "shadow-2xl shadow-black/60" : ""}`}
       >
-        <div className={`mb-8 flex items-center ${collapsed ? "flex-col gap-3" : "justify-between px-2"}`}>
+        <div className={`mb-8 flex items-center ${wide ? "justify-between px-2" : "flex-col gap-3"}`}>
           <Link to="/" className="flex items-center gap-2" aria-label="Convo home">
-            {collapsed ? <LogoMark size={30} /> : <Logo size={28} />}
+            {wide ? <Logo size={28} /> : <LogoMark size={30} />}
           </Link>
           <NotificationCenter />
         </div>
         <nav className="flex flex-1 flex-col gap-1">
-          <NavItem collapsed={collapsed} to="/dashboard" icon={<LayoutDashboard className="h-4 w-4" />} label="Webinars" />
-          <NavItem collapsed={collapsed} to="/dashboard/new" icon={<Plus className="h-4 w-4" />} label="New webinar" />
-          <NavItem collapsed={collapsed} to="/dashboard/emails" icon={<Mail className="h-4 w-4" />} label="Email log" />
-          <NavItem collapsed={collapsed} to="/dashboard/billing" icon={<CreditCard className="h-4 w-4" />} label="Billing" />
-          <NavItem collapsed={collapsed} to="/dashboard/contact" icon={<LifeBuoy className="h-4 w-4" />} label="Contact us" />
-          <NavItem collapsed={collapsed} to="/blog" icon={<Newspaper className="h-4 w-4" />} label="Blog" />
-          {isAdmin && <NavItem collapsed={collapsed} to="/dashboard/admin" icon={<ShieldCheck className="h-4 w-4" />} label="Admin" />}
-          {isAdmin && <NavItem collapsed={collapsed} to="/dashboard/blog" icon={<SquarePen className="h-4 w-4" />} label="Manage blog" />}
+          <NavItem collapsed={!wide} to="/dashboard" icon={<LayoutDashboard className="h-4 w-4" />} label="Webinars" />
+          <NavItem collapsed={!wide} to="/dashboard/new" icon={<Plus className="h-4 w-4" />} label="New webinar" />
+          <NavItem collapsed={!wide} to="/dashboard/emails" icon={<Mail className="h-4 w-4" />} label="Email log" />
+          <NavItem collapsed={!wide} to="/dashboard/billing" icon={<CreditCard className="h-4 w-4" />} label="Billing" />
+          <NavItem collapsed={!wide} to="/dashboard/contact" icon={<LifeBuoy className="h-4 w-4" />} label="Contact us" />
+          <NavItem collapsed={!wide} to="/blog" icon={<Newspaper className="h-4 w-4" />} label="Blog" />
+          {isAdmin && <NavItem collapsed={!wide} to="/dashboard/admin" icon={<ShieldCheck className="h-4 w-4" />} label="Admin" />}
+          {isAdmin && <NavItem collapsed={!wide} to="/dashboard/blog" icon={<SquarePen className="h-4 w-4" />} label="Manage blog" />}
         </nav>
         <div className="flex flex-col gap-1">
           <Button
             variant="ghost"
-            className={`gap-2 text-muted-foreground ${collapsed ? "justify-center px-0" : "justify-start"}`}
+            className={`gap-2 whitespace-nowrap text-muted-foreground ${wide ? "justify-start" : "justify-center px-0"}`}
             onClick={toggleCollapsed}
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Keep the sidebar open" : "Collapse sidebar"}
+            aria-label={collapsed ? "Keep the sidebar open" : "Collapse sidebar"}
           >
-            {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <><PanelLeftClose className="h-4 w-4" /> Collapse</>}
+            {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+            {wide && (collapsed ? " Keep open" : " Collapse")}
           </Button>
           <Button
             variant="ghost"
-            className={`gap-2 text-muted-foreground ${collapsed ? "justify-center px-0" : "justify-start"}`}
+            className={`gap-2 whitespace-nowrap text-muted-foreground ${wide ? "justify-start" : "justify-center px-0"}`}
             onClick={signOut}
             title="Sign out"
             aria-label="Sign out"
           >
-            <LogOut className="h-4 w-4" />{!collapsed && " Sign out"}
+            <LogOut className="h-4 w-4" />{wide && " Sign out"}
           </Button>
         </div>
       </aside>
+      </div>
 
       {/* Mobile top header */}
       <div className="fixed inset-x-0 top-0 z-40 flex items-center justify-between border-b border-border bg-background/95 px-4 py-3 backdrop-blur md:hidden">
@@ -288,7 +304,7 @@ function NavItem({ to, icon, label, collapsed }: { to: string; icon: React.React
       to={to}
       title={collapsed ? label : undefined}
       aria-label={collapsed ? label : undefined}
-      className={`flex items-center gap-2 rounded-md py-2 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent ${collapsed ? "justify-center px-0" : "px-3"}`}
+      className={`flex items-center gap-2 whitespace-nowrap rounded-md py-2 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent ${collapsed ? "justify-center px-0" : "px-3"}`}
       activeProps={{ className: "bg-sidebar-accent text-sidebar-accent-foreground font-medium" }}
       activeOptions={{ exact: to === "/dashboard" }}
     >

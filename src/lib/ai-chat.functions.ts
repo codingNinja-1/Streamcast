@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { Database } from "@/integrations/supabase/types";
+import { toSentences, type Sentence } from "@/lib/transcript-sentences";
 
 async function assertHostAndPlan(webinarId: string, accessToken: string) {
   const supabase = createClient<Database>(
@@ -229,6 +230,69 @@ Respond with ONLY a valid JSON array, no markdown, no explanation:
   }
 }
 
+// Transcript mode: one reply per spoken sentence, timed by us rather than the
+// model. Each call covers this many sentences (about what the model returns
+// reliably in one go), and a few calls run at once to keep long videos quick.
+const SENTENCES_PER_CALL = 40;
+const PARALLEL_CALLS = 4;
+
+async function generateSentenceReplies(opts: {
+  webinarTitle: string;
+  sentences: Sentence[];
+  firstIndex: number;
+  before: string;
+  recentNames: string[];
+  country: string | null;
+  deadline: number;
+}): Promise<{ messages: GeneratedMessage[]; ok: boolean }> {
+  const hasCountry = !!opts.country && opts.country !== "International mix";
+  const nameRule = hasCountry
+    ? `Use authentic first names that are common and realistic for people from ${opts.country}, drawn from its real naming traditions across its major groups. Do NOT default to generic American/Western names unless they are genuinely common in ${opts.country}.`
+    : `Use a diverse international mix of realistic first names — not predominantly American/Western.`;
+  const lines = opts.sentences.map((s, k) => `${opts.firstIndex + k}. ${s.text}`).join("\n");
+
+  const prompt = `You write the live chat for a webinar replay. Each numbered line below is one sentence the speaker just said, in order. Right after each sentence, one attendee types a reply in the chat.
+
+Webinar title: "${opts.webinarTitle}"
+${opts.before ? `What the speaker said just before this part: "${opts.before}"\n` : ""}
+Sentences:
+${lines}
+
+Write EXACTLY one chat message for EVERY numbered sentence (${opts.sentences.length} messages), replying to that specific sentence:
+- React to what that sentence actually says: agree, answer the speaker's question, ask a short follow-up, share a quick personal take, "taking notes 📝", laugh at a joke, "yes sir 🙌" to "do you get me?".
+- 2-12 words, casual, like real people typing fast. Vary the style; don't start many messages the same way.
+- ${nameRule} Use many different people; never the same name on two lines in a row. Avoid starting with: ${opts.recentNames.join(", ") || "(none)"}.
+${hasCountry ? `- A little local conversational flavour from ${opts.country} is fine, but keep most messages clear.\n` : ""}
+Respond with ONLY a JSON array, no markdown:
+[{ "n": ${opts.firstIndex}, "display_name": "Ada", "body": "..." }, ...]`;
+
+  const content = await llmChat(prompt, opts.deadline);
+  if (content == null) return { messages: [], ok: false };
+  try {
+    const raw = content.trim();
+    const jsonStr = raw.startsWith("[") ? raw : raw.slice(raw.indexOf("["), raw.lastIndexOf("]") + 1);
+    const items = JSON.parse(jsonStr) as { n: number; display_name: string; body: string }[];
+    const messages: GeneratedMessage[] = [];
+    const seen = new Set<number>();
+    for (const it of items) {
+      const k = Number(it?.n) - opts.firstIndex;
+      const s = opts.sentences[k];
+      if (!s || seen.has(k) || !it.display_name || !it.body) continue;
+      seen.add(k);
+      // Lands 0-2s after the sentence finishes (the room adds a short typing
+      // delay on top), varied so replies don't tick like a metronome.
+      messages.push({
+        display_name: String(it.display_name).slice(0, 40),
+        body: String(it.body).slice(0, 200),
+        video_offset_seconds: Math.ceil(s.end) + ((opts.firstIndex + k) % 3),
+      });
+    }
+    return { messages, ok: true };
+  } catch {
+    return { messages: [], ok: false };
+  }
+}
+
 // Generates ONE batch of chunks (starting at fromChunk) and returns a cursor to
 // the next unprocessed chunk. The browser calls this repeatedly, showing a
 // progress bar, so no single request runs long enough to hit the Vercel timeout.
@@ -252,6 +316,47 @@ export const generateAiChat = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     await assertHostAndPlan(data.webinarId, data.accessToken);
+
+    if (data.transcriptCues?.length) {
+      const sentences = toSentences(data.transcriptCues);
+      const totalChunks = Math.ceil(sentences.length / SENTENCES_PER_CALL);
+      const deadline = Date.now() + CALL_BUDGET_MS;
+      const recentNames: string[] = [...(data.recentNames ?? [])];
+      const messages: GeneratedMessage[] = [];
+      let i = data.fromChunk ?? 0;
+      // A few calls at a time; stop at the first one that couldn't finish so the
+      // cursor never skips past a missing stretch of the video.
+      while (i < totalChunks && Date.now() < deadline) {
+        const group = Array.from({ length: Math.min(PARALLEL_CALLS, totalChunks - i) }, (_, g) => i + g);
+        const results = await Promise.all(group.map((c) => {
+          const first = c * SENTENCES_PER_CALL;
+          return generateSentenceReplies({
+            webinarTitle: data.webinarTitle,
+            sentences: sentences.slice(first, first + SENTENCES_PER_CALL),
+            firstIndex: first,
+            before: sentences.slice(Math.max(0, first - 2), first).map((s) => s.text).join(" "),
+            recentNames: recentNames.slice(-USED_NAMES_WINDOW),
+            country: data.country ?? null,
+            deadline,
+          });
+        }));
+        let advanced = 0;
+        for (const r of results) {
+          if (!r.ok) break;
+          messages.push(...r.messages);
+          recentNames.push(...r.messages.slice(-3).map((m) => m.display_name));
+          advanced++;
+        }
+        i += advanced;
+        if (advanced < group.length) break;
+      }
+      return {
+        messages,
+        nextChunk: i < totalChunks ? i : null,
+        totalChunks,
+        recentNames: recentNames.slice(-USED_NAMES_WINDOW),
+      };
+    }
 
     const durationSeconds = data.durationMinutes * 60;
     const from = EDGE_BUFFER_SECONDS;

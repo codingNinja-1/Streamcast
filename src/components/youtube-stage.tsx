@@ -144,8 +144,8 @@ export function YouTubeStage({
   const posterUrl = `https://img.youtube.com/vi/${id}/hqdefault.jpg`;
 
   return (
-    <div className="relative grid h-full place-items-center bg-black">
-      <div className="relative w-full max-w-6xl overflow-hidden" style={{ aspectRatio: "16/9" }}>
+    <div className="relative grid h-full place-items-center bg-black" style={{ containerType: "size" }}>
+      <div className="relative overflow-hidden" style={{ aspectRatio: "16/9", width: "min(100cqw, calc(100cqh * 16 / 9))" }}>
 
         {/*
           Scaled-up iframe inside an overflow-hidden box. The scale pushes

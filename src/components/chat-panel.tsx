@@ -3,13 +3,15 @@ import { Send } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
-// How long to hold a replay chat message back after its recorded moment, so
-// reactions trail the content like real viewers instead of appearing early.
-// The AI anchors each message to the transcript cue it reacts to, and a cue's
-// timestamp is when the speaker *starts* that sentence — so a believable
-// reaction lands only after the sentence finishes (~4s) plus read-and-type
-// time (~6s). At 5s the chat visibly ran ahead of the speaker.
-const REACTION_DELAY_SECONDS = 10;
+// How long to hold a replay chat message back after its recorded moment —
+// the typing time. AI replies are stamped with the second their sentence
+// finishes (plus 0-2s of variation), so this puts each reply 2-4s after the
+// speaker stops talking.
+const REACTION_DELAY_SECONDS = 2;
+// Supabase returns at most 1,000 rows a request; an hour-long replay with a
+// reply per sentence has more, so history loads in pages up to this cap.
+const PAGE_SIZE = 1000;
+const MAX_HISTORY = 5000;
 
 type Message = {
   id: number;
@@ -67,17 +69,29 @@ export function ChatPanel({
 
   // Load history + subscribe to realtime
   useEffect(() => {
-    let query = supabase
-      .from("chat_messages")
-      .select("id, display_name, body, created_at, user_id, video_offset_seconds")
-      .eq("webinar_id", webinarId)
-      .order("created_at", { ascending: true })
-      .limit(500);
-
-    // For non-video live streams use since filter; for video streams load all (filter client-side by offset)
-    if (videoTime == null && since) query = query.gte("created_at", since);
-
-    query.then(({ data }) => { if (data) setMessages(data as Message[]); });
+    let cancelled = false;
+    const videoMode = videoTime != null;
+    (async () => {
+      const all: Message[] = [];
+      for (let from = 0; from < MAX_HISTORY; from += PAGE_SIZE) {
+        let query = supabase
+          .from("chat_messages")
+          .select("id, display_name, body, created_at, user_id, video_offset_seconds")
+          .eq("webinar_id", webinarId);
+        // Video streams load the whole replay chat (revealed by offset below);
+        // non-video live streams only need messages since the session started.
+        if (videoMode) query = query.order("video_offset_seconds", { ascending: true, nullsFirst: false }).order("id", { ascending: true });
+        else {
+          if (since) query = query.gte("created_at", since);
+          query = query.order("created_at", { ascending: true });
+        }
+        const { data } = await query.range(from, from + PAGE_SIZE - 1);
+        if (cancelled || !data) return;
+        all.push(...(data as unknown as Message[]));
+        if (data.length < PAGE_SIZE) break;
+      }
+      if (!cancelled) setMessages((prev) => [...all, ...prev.filter((p) => !all.some((a) => a.id === p.id))]);
+    })();
 
     const channel = supabase
       .channel(`chat:${webinarId}`)
@@ -92,7 +106,7 @@ export function ChatPanel({
       )
       .subscribe();
 
-    return () => { supabase.removeChannel(channel); };
+    return () => { cancelled = true; supabase.removeChannel(channel); };
   }, [webinarId, since, videoTime == null]);
 
   // Video mode: reveal messages "reached" by the video timeline.
@@ -172,7 +186,7 @@ export function ChatPanel({
             No messages yet — be the first!
           </p>
         )}
-        {visibleMessages.map((m) => {
+        {visibleMessages.slice(-150).map((m) => {
           const isHost = hostId && m.user_id === hostId;
           return (
             <div key={m.id} className="space-y-0.5">

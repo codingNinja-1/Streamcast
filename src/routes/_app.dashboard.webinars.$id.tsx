@@ -1,6 +1,6 @@
 import { createFileRoute, Link, Outlet, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, Copy, Trash2, Users, Radio, Youtube, Save, Pencil, CreditCard, Upload, CheckCircle2, Film, Code2, Sparkles, MessageSquare, Trash, FileText, X, Lock, Target, BarChart3 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
@@ -15,6 +15,7 @@ import { fetchYouTubeDuration } from "@/lib/youtube.functions";
 import { createMuxUpload, getMuxUploadStatus, deleteMuxAsset, getMuxTranscript, type TranscriptCue } from "@/lib/mux.functions";
 import { getRecordings, promoteRecordingToReplay, finalizeRecording } from "@/lib/recording.functions";
 import { generateAiChat, extractScriptText, type GeneratedMessage } from "@/lib/ai-chat.functions";
+import { toSentences } from "@/lib/transcript-sentences";
 import { initializeViewerBoostCheckout, verifyViewerBoost } from "@/lib/paystack.functions";
 import { useUserPlan } from "@/hooks/use-user-plan";
 import { useAuth } from "@/hooks/use-auth";
@@ -205,6 +206,7 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
   const [transcriptCues, setTranscriptCues] = useState<TranscriptCue[] | null>(
     initialTranscript && initialTranscript.length ? initialTranscript : null,
   );
+  const sentenceCount = useMemo(() => (transcriptCues ? toSentences(transcriptCues).length : 0), [transcriptCues]);
   const [checkingTranscript, setCheckingTranscript] = useState(false);
   const [transcriptPreparing, setTranscriptPreparing] = useState(false);
   const transcriptPollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -355,12 +357,15 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
         await new Promise((r) => setTimeout(r, 800));
       }
 
-      // Order everything and enforce a minimum 1s gap (batch boundaries collide).
+      // Order everything and keep at least 1s between messages. Transcript
+      // replies are nudged a second later rather than dropped, so every
+      // sentence keeps its reply; script-mode collisions are just dropped.
       collected.sort((a, b) => a.video_offset_seconds - b.video_offset_seconds);
       const deduped: GeneratedMessage[] = [];
       for (const m of collected) {
         const prev = deduped[deduped.length - 1];
         if (!prev || m.video_offset_seconds - prev.video_offset_seconds >= 1) deduped.push(m);
+        else if (transcriptCues) deduped.push({ ...m, video_offset_seconds: prev.video_offset_seconds + 1 });
       }
       setPreview(deduped);
       if (rateLimited) {
@@ -389,6 +394,14 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
         video_offset_seconds: m.video_offset_seconds,
         user_id: null,
       }));
+      // A new run replaces the old AI chat; otherwise two sets of replies pile
+      // up on the same sentences. Real attendee messages are left alone.
+      const { error: clearError } = await supabase
+        .from("chat_messages")
+        .delete()
+        .eq("webinar_id", webinarId)
+        .is("user_id", null);
+      if (clearError) throw clearError;
       const { error } = await supabase.from("chat_messages").insert(rows);
       if (error) throw error;
       toast.success(`${rows.length} chat messages saved!`);
@@ -546,16 +559,25 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
           </p>
         </div>
 
-        <p className="text-xs text-muted-foreground">
-          Generates a rolling chat correlated to what's being said, spread across the video
-          (~{(() => {
-            const span = Math.max(0, durationMin * 60 - 60);
-            const n = Math.min(8, Math.max(1, Math.ceil(span / 300)));
-            const per = Math.min(50, Math.max(1, Math.round(span / n / 6)));
-            return n * per;
-          })()} messages for this {durationMin}-minute video).
-          Runs in the background with a progress bar — usually well under a minute.
-        </p>
+        {transcriptCues ? (
+          <p className="text-xs text-muted-foreground">
+            An attendee replies right after every sentence you say — {sentenceCount.toLocaleString()} replies for this video,
+            each landing a couple of seconds after its sentence ends. Takes a minute or two; keep this tab open.
+            Saving replaces the AI chat already on this webinar.
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            Generates a rolling chat correlated to what's being said, spread across the video
+            (~{(() => {
+              const span = Math.max(0, durationMin * 60 - 60);
+              const n = Math.min(8, Math.max(1, Math.ceil(span / 300)));
+              const per = Math.min(50, Math.max(1, Math.round(span / n / 6)));
+              return n * per;
+            })()} messages for this {durationMin}-minute video).
+            For replies timed to every sentence, use the video transcript.
+            Saving replaces the AI chat already on this webinar.
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-3">
           <Button onClick={handleGenerate} disabled={busy || !isPro || (!transcriptCues && !script.trim())} className="bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">
             <Sparkles className="mr-1.5 h-4 w-4" />

@@ -1,5 +1,5 @@
 import { Link, Outlet, useNavigate, useLocation } from "@tanstack/react-router";
-import { LayoutDashboard, Plus, LogOut, Mail, ShieldCheck, CreditCard, X, Info, AlertTriangle, CheckCircle2, Bell, UserPlus, CreditCard as CreditCardIcon, Users, Megaphone, LifeBuoy, Newspaper, SquarePen } from "lucide-react";
+import { LayoutDashboard, Plus, LogOut, Mail, PanelLeftClose, PanelLeftOpen, ShieldCheck, CreditCard, X, Info, AlertTriangle, CheckCircle2, Bell, UserPlus, CreditCard as CreditCardIcon, Users, Megaphone, LifeBuoy, Newspaper, SquarePen } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -7,7 +7,7 @@ import { useAppConfig } from "@/hooks/use-app-config";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { Logo } from "@/components/brand-logo";
+import { Logo, LogoMark } from "@/components/brand-logo";
 import { WhatsAppGate } from "@/components/whatsapp-gate";
 
 export function AppShell() {
@@ -15,6 +15,11 @@ export function AppShell() {
   const { isAdmin } = useIsAdmin();
   const navigate = useNavigate();
   const location = useLocation();
+  // Read after mount so the server render and the first client render agree.
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    try { setCollapsed(localStorage.getItem("convo_sidebar_collapsed") === "1"); } catch { /* ignore */ }
+  }, []);
 
   useEffect(() => {
     if (!loading && !user) {
@@ -50,6 +55,13 @@ export function AppShell() {
   const isLive = location.pathname.endsWith("/live");
   if (isLive) return <Outlet />;
 
+  function toggleCollapsed() {
+    setCollapsed((c) => {
+      try { localStorage.setItem("convo_sidebar_collapsed", c ? "0" : "1"); } catch { /* ignore */ }
+      return !c;
+    });
+  }
+
   async function signOut() {
     await supabase.auth.signOut();
     navigate({ to: "/login" });
@@ -57,27 +69,46 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
-      {/* Desktop sidebar */}
-      <aside className="hidden w-60 flex-col border-r border-sidebar-border bg-sidebar p-4 md:flex">
-        <div className="mb-8 flex items-center justify-between px-2">
-          <Link to="/" className="flex items-center gap-2">
-            <Logo size={28} />
+      {/* Desktop sidebar: full, or collapsed to icons (remembered per browser) */}
+      <aside
+        className={`sticky top-0 hidden h-screen shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-200 md:flex ${collapsed ? "w-[68px] p-3" : "w-60 p-4"}`}
+      >
+        <div className={`mb-8 flex items-center ${collapsed ? "flex-col gap-3" : "justify-between px-2"}`}>
+          <Link to="/" className="flex items-center gap-2" aria-label="Convo home">
+            {collapsed ? <LogoMark size={30} /> : <Logo size={28} />}
           </Link>
           <NotificationCenter />
         </div>
         <nav className="flex flex-1 flex-col gap-1">
-          <NavItem to="/dashboard" icon={<LayoutDashboard className="h-4 w-4" />} label="Webinars" />
-          <NavItem to="/dashboard/new" icon={<Plus className="h-4 w-4" />} label="New webinar" />
-          <NavItem to="/dashboard/emails" icon={<Mail className="h-4 w-4" />} label="Email log" />
-          <NavItem to="/dashboard/billing" icon={<CreditCard className="h-4 w-4" />} label="Billing" />
-          <NavItem to="/dashboard/contact" icon={<LifeBuoy className="h-4 w-4" />} label="Contact us" />
-          <NavItem to="/blog" icon={<Newspaper className="h-4 w-4" />} label="Blog" />
-          {isAdmin && <NavItem to="/dashboard/admin" icon={<ShieldCheck className="h-4 w-4" />} label="Admin" />}
-          {isAdmin && <NavItem to="/dashboard/blog" icon={<SquarePen className="h-4 w-4" />} label="Manage blog" />}
+          <NavItem collapsed={collapsed} to="/dashboard" icon={<LayoutDashboard className="h-4 w-4" />} label="Webinars" />
+          <NavItem collapsed={collapsed} to="/dashboard/new" icon={<Plus className="h-4 w-4" />} label="New webinar" />
+          <NavItem collapsed={collapsed} to="/dashboard/emails" icon={<Mail className="h-4 w-4" />} label="Email log" />
+          <NavItem collapsed={collapsed} to="/dashboard/billing" icon={<CreditCard className="h-4 w-4" />} label="Billing" />
+          <NavItem collapsed={collapsed} to="/dashboard/contact" icon={<LifeBuoy className="h-4 w-4" />} label="Contact us" />
+          <NavItem collapsed={collapsed} to="/blog" icon={<Newspaper className="h-4 w-4" />} label="Blog" />
+          {isAdmin && <NavItem collapsed={collapsed} to="/dashboard/admin" icon={<ShieldCheck className="h-4 w-4" />} label="Admin" />}
+          {isAdmin && <NavItem collapsed={collapsed} to="/dashboard/blog" icon={<SquarePen className="h-4 w-4" />} label="Manage blog" />}
         </nav>
-        <Button variant="ghost" className="justify-start gap-2 text-muted-foreground" onClick={signOut}>
-          <LogOut className="h-4 w-4" /> Sign out
-        </Button>
+        <div className="flex flex-col gap-1">
+          <Button
+            variant="ghost"
+            className={`gap-2 text-muted-foreground ${collapsed ? "justify-center px-0" : "justify-start"}`}
+            onClick={toggleCollapsed}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <><PanelLeftClose className="h-4 w-4" /> Collapse</>}
+          </Button>
+          <Button
+            variant="ghost"
+            className={`gap-2 text-muted-foreground ${collapsed ? "justify-center px-0" : "justify-start"}`}
+            onClick={signOut}
+            title="Sign out"
+            aria-label="Sign out"
+          >
+            <LogOut className="h-4 w-4" />{!collapsed && " Sign out"}
+          </Button>
+        </div>
       </aside>
 
       {/* Mobile top header */}
@@ -251,15 +282,17 @@ function BroadcastBanner() {
   );
 }
 
-function NavItem({ to, icon, label }: { to: string; icon: React.ReactNode; label: string }) {
+function NavItem({ to, icon, label, collapsed }: { to: string; icon: React.ReactNode; label: string; collapsed?: boolean }) {
   return (
     <Link
       to={to}
-      className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent"
+      title={collapsed ? label : undefined}
+      aria-label={collapsed ? label : undefined}
+      className={`flex items-center gap-2 rounded-md py-2 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent ${collapsed ? "justify-center px-0" : "px-3"}`}
       activeProps={{ className: "bg-sidebar-accent text-sidebar-accent-foreground font-medium" }}
       activeOptions={{ exact: to === "/dashboard" }}
     >
-      {icon} {label}
+      {icon}{!collapsed && ` ${label}`}
     </Link>
   );
 }

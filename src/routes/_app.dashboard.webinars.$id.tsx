@@ -1680,7 +1680,7 @@ function WebinarDetail() {
   ];
 
   return (
-    <div className="mx-auto max-w-7xl p-4 font-display md:p-8">
+    <div className="w-full p-4 font-display md:p-6 xl:p-8">
       <div className="grid gap-6 lg:grid-cols-[200px_minmax(0,1fr)]">
         {/* Sub-navigation: a column on desktop, a scrolling row on phones */}
         <nav className="-mx-4 flex gap-1 overflow-x-auto px-4 lg:sticky lg:top-6 lg:mx-0 lg:flex-col lg:self-start lg:px-0" aria-label="Webinar sections">

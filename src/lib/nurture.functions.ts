@@ -23,11 +23,15 @@ async function assertAdmin(accessToken: string) {
 // Sends the follow-up emails (or one of them) to the calling admin, so they
 // can be checked in a real inbox.
 export const sendNurtureTestEmails = createServerFn({ method: "POST" })
-  .inputValidator(z.object({ accessToken: z.string().min(1), step: z.number().int().positive().optional() }).parse)
+  .inputValidator(z.object({
+    accessToken: z.string().min(1),
+    step: z.number().int().positive().optional(),
+    to: z.string().trim().email().max(254).optional(), // another inbox to test with; defaults to the admin's own
+  }).parse)
   .handler(async ({ data }) => {
     const userId = await assertAdmin(data.accessToken);
     const { data: res } = await supabaseAdmin.auth.admin.getUserById(userId);
-    const email = res.user?.email;
+    const email = data.to ?? res.user?.email;
     if (!email) throw new Error("Your account has no email address.");
     const meta = res.user?.user_metadata as Record<string, string> | undefined;
     const firstName = (meta?.full_name ?? meta?.display_name ?? meta?.name ?? "").trim().split(/\s+/)[0] || null;

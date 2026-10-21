@@ -20,6 +20,8 @@ export function NurtureSettings() {
   const cfg = useAppConfig();
   const sendTests = useServerFn(sendNurtureTestEmails);
   const [editing, setEditing] = useState<number | null>(null);
+  // Optional: send tests to another inbox, e.g. one that has never had a Convo email.
+  const [testTo, setTestTo] = useState("");
 
   const { data: templates } = useQuery({
     queryKey: ["nurture-templates"],
@@ -61,7 +63,7 @@ export function NurtureSettings() {
       const { data: sess } = await supabase.auth.getSession();
       const accessToken = sess.session?.access_token;
       if (!accessToken) throw new Error("Sign in again to send a test.");
-      return sendTests({ data: { accessToken, step } });
+      return sendTests({ data: { accessToken, step, to: testTo.trim() || undefined } });
     },
     onSuccess: (r) => toast.success(`${r.sent === 1 ? `Test sent to ${r.to}` : `Sent ${r.sent} test emails to ${r.to}`}${r.from ? `, from ${r.from}` : ""}`),
     onError: (e: Error) => toast.error(e.message),
@@ -110,8 +112,12 @@ export function NurtureSettings() {
       </ol>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <Button size="sm" variant="outline" className="gap-1.5" onClick={() => test.mutate(undefined)} disabled={test.isPending || !templates?.length}>
-          <Send className="h-3.5 w-3.5" /> {test.isPending ? "Sending…" : `Send me all ${templates?.length ?? ""} as a test`}
+        <div className="w-full sm:w-72">
+          <label className="text-xs font-medium text-muted-foreground" htmlFor="nurture-test-to">Send tests to <span className="font-normal">· empty = your own email</span></label>
+          <Input id="nurture-test-to" type="email" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="someone@gmail.com" className="mt-1.5" />
+        </div>
+        <Button size="sm" variant="outline" className="gap-1.5 sm:self-end" onClick={() => test.mutate(undefined)} disabled={test.isPending || !templates?.length}>
+          <Send className="h-3.5 w-3.5" /> {test.isPending ? "Sending…" : `Send all ${templates?.length ?? ""} as a test`}
         </Button>
         <span className="text-xs text-muted-foreground">{stats?.optOuts ?? 0} unsubscribed</span>
       </div>
@@ -221,7 +227,7 @@ function TemplateEditor({ template, priceNaira, onSaved, onTest, testing }: {
           <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending || !dirty}>{save.isPending ? "Saving…" : "Save email"}</Button>
           <Button size="sm" variant="ghost" onClick={() => setForm(template)} disabled={!dirty}>Discard changes</Button>
           <Button size="sm" variant="outline" className="ml-auto gap-1.5" onClick={onTest} disabled={testing || dirty} title={dirty ? "Save first to test your changes" : undefined}>
-            <Send className="h-3.5 w-3.5" /> {dirty ? "Save to send a test" : "Send me a test"}
+            <Send className="h-3.5 w-3.5" /> {dirty ? "Save to send a test" : "Send a test"}
           </Button>
         </div>
       </div>

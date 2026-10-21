@@ -68,7 +68,7 @@ function AttendeeLive() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("webinars")
-        .select("id,title,slug,status,youtube_url,mux_playback_id,live_started_at,is_automated,host_id,pay_button_url,pay_button_label,pay_button_enabled,pay_button_auto_minutes,simulated_viewers,duration_min")
+        .select("id,title,slug,status,youtube_url,mux_playback_id,live_started_at,is_automated,host_id,pay_button_url,pay_button_label,pay_button_enabled,pay_button_auto_minutes,simulated_viewers")
         .eq("slug", slug)
         .maybeSingle();
       if (error) throw error;
@@ -364,7 +364,6 @@ function AttendeeLive() {
   const payHref = (webinar as any)?.pay_button_url
     ? (/^https?:\/\//i.test((webinar as any).pay_button_url) ? (webinar as any).pay_button_url : `https://${(webinar as any).pay_button_url}`)
     : null;
-  const totalSeconds = ((webinar as any)?.duration_min ?? 0) * 60;
 
   return (
     <div className="flex h-[100dvh] flex-col p-2 font-display md:p-5" style={{ background: "var(--gradient-hero)" }}>
@@ -470,14 +469,6 @@ function AttendeeLive() {
           )}
           {webinar && isSessionLive && <HandoutsWidget webinarId={webinar.id} positionSeconds={chatVideoTime} />}
         </main>
-        {isSessionLive && isSimulated && chatVideoTime != null && totalSeconds > 0 && (
-          <RoomTimeline
-            position={chatVideoTime}
-            total={totalSeconds}
-            payAt={payAutoMinutes != null && payHref ? payAutoMinutes * 60 : null}
-            payLabel={payLabel}
-          />
-        )}
         {showPayButton && payHref && (
           <OfferBar
             title={offer?.pay_offer_title?.trim() || webinar!.title}
@@ -497,42 +488,6 @@ function AttendeeLive() {
           joinToken={t ?? null}
         />}
       </div>
-      </div>
-    </div>
-  );
-}
-
-// 42:11, or 1:02:05 past the hour.
-function clock(totalSeconds: number) {
-  const s = Math.max(0, Math.floor(totalSeconds));
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-  const mm = String(m).padStart(h ? 2 : 1, "0"), ss = String(sec).padStart(2, "0");
-  return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
-}
-
-// Where the showing is, out of the whole recording, with a mark at the minute
-// the Pay Now button appears.
-function RoomTimeline({ position, total, payAt, payLabel }: { position: number; total: number; payAt: number | null; payLabel: string }) {
-  const pct = Math.min(1, Math.max(0, position / total));
-  const payPct = payAt != null && payAt > 0 && payAt < total ? payAt / total : null;
-  return (
-    <div className="relative px-1" aria-label={`${clock(position)} of ${clock(total)}`}>
-      {/* The Pay Now label sits above the track, over its mark, clear of the times below. */}
-      {payPct != null && (
-        <div className="relative mb-1.5 h-4 font-mono text-[11px] tabular-nums tracking-wider text-foreground/80">
-          <span className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${Math.min(0.88, Math.max(0.12, payPct)) * 100}%` }}>
-            {payLabel.toUpperCase()} · {clock(payAt!)}
-          </span>
-        </div>
-      )}
-      <div className="relative h-1.5 rounded-full bg-muted">
-        <div className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{ width: `${pct * 100}%` }} />
-        {payPct != null && <div className="absolute top-1/2 h-3 w-0.5 -translate-y-1/2 rounded bg-foreground/60" style={{ left: `${payPct * 100}%` }} />}
-        <div className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary ring-4 ring-primary/25" style={{ left: `${pct * 100}%` }} />
-      </div>
-      <div className="mt-2 flex justify-between font-mono text-[11px] tabular-nums tracking-wider text-muted-foreground">
-        <span>{clock(position)}</span>
-        <span>{clock(total)}</span>
       </div>
     </div>
   );

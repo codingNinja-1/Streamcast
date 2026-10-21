@@ -70,7 +70,8 @@ function NewWebinar() {
   async function detectYoutubeDuration(url: string) {
     if (!parseYouTubeId(url) || muxPlaybackId) return;
     try {
-      const { seconds } = await ytDuration({ data: { url } });
+      const accessToken = (await supabase.auth.getSession()).data.session?.access_token ?? "";
+      const { seconds } = await ytDuration({ data: { url, accessToken } });
       applyDurationSeconds(seconds);
     } catch { /* leave the default duration if detection fails */ }
   }

@@ -72,7 +72,8 @@ export const getMuxUploadStatus = createServerFn({ method: "POST" })
 export const getMuxVideoDuration = createServerFn({ method: "POST" })
   .inputValidator(z.object({ assetId: z.string(), accessToken: z.string().min(1) }).parse)
   .handler(async ({ data }) => {
-    await requireUser(data.accessToken);
+    const userId = await requireUser(data.accessToken);
+    await assertAssetAccess(data.assetId, userId);
     const mux = getMux();
     const asset = await mux.video.assets.retrieve(data.assetId);
     return { durationSeconds: asset.duration ?? null };
@@ -82,30 +83,26 @@ export const deleteMuxAsset = createServerFn({ method: "POST" })
   .inputValidator(z.object({ assetId: z.string(), accessToken: z.string().min(1) }).parse)
   .handler(async ({ data }) => {
     const userId = await requireUser(data.accessToken);
-
-    // If the asset is already attached to a webinar or recording, only its
-    // host may delete it. An orphan asset (a just-uploaded file being removed
-    // mid-creation, not yet attached to anything) is deletable by any signed-in
-    // user — they could only have obtained the id by uploading it themselves.
-    const { data: ownerWebinar } = await supabaseAdmin
-      .from("webinars")
-      .select("host_id")
-      .eq("mux_asset_id" as any, data.assetId)
-      .maybeSingle();
-    let ownerHostId = (ownerWebinar as { host_id: string } | null)?.host_id ?? null;
-    if (!ownerHostId) {
-      const { data: rec } = await supabaseAdmin
-        .from("recordings" as any)
-        .select("webinar_id, webinars(host_id)")
-        .eq("mux_asset_id", data.assetId)
-        .maybeSingle();
-      ownerHostId = (rec as any)?.webinars?.host_id ?? null;
-    }
-    if (ownerHostId && ownerHostId !== userId) throw new Error("Not the host");
-
+    await assertAssetAccess(data.assetId, userId);
     const mux = getMux();
     await mux.video.assets.delete(data.assetId);
   });
+
+// An asset attached to webinars or recordings belongs to their hosts; only
+// they may use it. An orphan asset (a just-uploaded file not attached to
+// anything yet) is open to any signed-in user — they could only have its id
+// by uploading it themselves.
+async function assertAssetAccess(assetId: string, userId: string) {
+  const [{ data: webinars }, { data: recordings }] = await Promise.all([
+    supabaseAdmin.from("webinars").select("host_id").eq("mux_asset_id" as any, assetId),
+    supabaseAdmin.from("recordings" as any).select("webinars(host_id)").eq("mux_asset_id", assetId),
+  ]);
+  const owners = [
+    ...((webinars ?? []) as { host_id: string }[]).map((w) => w.host_id),
+    ...((recordings ?? []) as any[]).map((r) => r?.webinars?.host_id as string | undefined),
+  ].filter(Boolean);
+  if (owners.some((o) => o !== userId)) throw new Error("Not the host");
+}
 
 export type TranscriptCue = { start: number; end: number; text: string };
 
@@ -182,11 +179,14 @@ export async function runTranscriptHarvest() {
 export const getMuxTranscript = createServerFn({ method: "POST" })
   .inputValidator(z.object({ assetId: z.string(), accessToken: z.string().min(1), webinarId: z.string().uuid().optional() }).parse)
   .handler(async ({ data }) => {
-    await requireUser(data.accessToken);
+    const userId = await requireUser(data.accessToken);
+    await assertAssetAccess(data.assetId, userId);
 
     // Cache hit → instant (the harvester usually populates this before the host asks).
     if (data.webinarId) {
-      const { data: w } = await supabaseAdmin.from("webinars").select("transcript_cues").eq("id", data.webinarId).maybeSingle();
+      const { data: w } = await supabaseAdmin.from("webinars").select("host_id,transcript_cues").eq("id", data.webinarId).maybeSingle();
+      // Only the webinar's host may read or overwrite its stored transcript.
+      if (!w || (w as any).host_id !== userId) throw new Error("Not the host");
       const cached = (w as any)?.transcript_cues as TranscriptCue[] | null;
       if (Array.isArray(cached) && cached.length) {
         return { ready: true as const, errored: false, cues: cached, plainText: cached.map((c) => c.text).join(" ") };

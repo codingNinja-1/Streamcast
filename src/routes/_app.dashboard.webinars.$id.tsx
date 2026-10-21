@@ -1321,7 +1321,8 @@ function WebinarDetail() {
       let detectedMin: number | null = null;
       if (v) {
         try {
-          const { seconds } = await ytDuration({ data: { url: v } });
+          const accessToken = (await supabase.auth.getSession()).data.session?.access_token ?? "";
+          const { seconds } = await ytDuration({ data: { url: v, accessToken } });
           if (seconds && seconds > 0) detectedMin = Math.max(1, Math.round(seconds / 60));
         } catch { /* non-fatal — save the URL without touching duration */ }
       }

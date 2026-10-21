@@ -61,7 +61,8 @@ function EditWebinar() {
     if (!parseYouTubeId(url)) return;
     setFetchingDuration(true);
     try {
-      const { seconds } = await ytDuration({ data: { url } });
+      const accessToken = (await supabase.auth.getSession()).data.session?.access_token ?? "";
+      const { seconds } = await ytDuration({ data: { url, accessToken } });
       if (seconds && seconds > 0) {
         const mins = Math.min(480, Math.max(15, Math.ceil(seconds / 60)));
         setDuration(mins);

@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { parseYouTubeId } from "@/lib/youtube";
 
@@ -57,9 +58,15 @@ async function fromWatchPage(id: string): Promise<number | null> {
   }
 }
 
+// Signed-in hosts only, so nobody can burn the YouTube API quota from outside.
 export const fetchYouTubeDuration = createServerFn({ method: "POST" })
-  .inputValidator((data: unknown) => z.object({ url: z.string().min(1).max(500) }).parse(data))
+  .inputValidator((data: unknown) => z.object({ url: z.string().min(1).max(500), accessToken: z.string().min(1) }).parse(data))
   .handler(async ({ data }): Promise<{ seconds: number | null }> => {
+    const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_PUBLISHABLE_KEY!, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: claims, error } = await supabase.auth.getClaims(data.accessToken);
+    if (error || !claims?.claims?.sub) throw new Error("Unauthorized");
     const id = parseYouTubeId(data.url);
     if (!id) return { seconds: null };
     const seconds = (await fromDataApi(id)) ?? (await fromWatchPage(id));

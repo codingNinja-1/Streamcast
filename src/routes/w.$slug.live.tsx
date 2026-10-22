@@ -317,6 +317,9 @@ function AttendeeLive() {
   // Falls back to wall-clock videoTime until the player reports a position.
   const [playerTime, setPlayerTime] = useState<number | null>(null);
   useEffect(() => { if (sessionEnded) setPlayerTime(null); }, [sessionEnded]);
+  // A different showing means a different point in the video; drop the old
+  // player's position so the chat doesn't stay where the last showing ended.
+  useEffect(() => { setPlayerTime(null); }, [liveOccToPlay?.id]);
   const chatVideoTime = playerTime ?? videoTime;
 
   // Only show Pay Now while the session is actively playing — not during pre-show countdown
@@ -436,10 +439,12 @@ function AttendeeLive() {
           {!isLoading && !error && webinar?.is_automated && (
             <>
               {liveOccToPlay && (
+                // Keyed by showing: when one ends and the next starts in an open
+                // tab, the player starts fresh instead of staying on "Session ended".
                 isMux ? (
-                  <MuxStage playbackId={(webinar as any).mux_playback_id} title={webinar!.title} startedAt={liveOccToPlay.starts_at} onEnded={() => handleEnded(liveOccToPlay.id)} onVideoTime={(t) => setPlayerTime(Math.floor(t))} />
+                  <MuxStage key={liveOccToPlay.id} playbackId={(webinar as any).mux_playback_id} title={webinar!.title} startedAt={liveOccToPlay.starts_at} onEnded={() => handleEnded(liveOccToPlay.id)} onVideoTime={(t) => setPlayerTime(Math.floor(t))} />
                 ) : isYouTube ? (
-                  <YouTubeStage url={webinar!.youtube_url!} title={webinar!.title} startedAt={liveOccToPlay.starts_at} onEnded={() => handleEnded(liveOccToPlay.id)} onVideoTime={(t) => setPlayerTime(Math.floor(t))} />
+                  <YouTubeStage key={liveOccToPlay.id} url={webinar!.youtube_url!} title={webinar!.title} startedAt={liveOccToPlay.starts_at} onEnded={() => handleEnded(liveOccToPlay.id)} onVideoTime={(t) => setPlayerTime(Math.floor(t))} />
                 ) : null
               )}
 

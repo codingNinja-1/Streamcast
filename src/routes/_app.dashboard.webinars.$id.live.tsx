@@ -378,6 +378,7 @@ function HostLive() {
           {!isLoading && !error && isSimulated && webinar && (!(webinar as any)?.is_automated || liveOccurrence) && (
             isMux ? (
               <MuxStage
+                key={liveOccurrence?.id ?? "live"}
                 playbackId={(webinar as any).mux_playback_id}
                 title={webinar.title}
                 startedAt={liveStartedAt}
@@ -385,6 +386,7 @@ function HostLive() {
               />
             ) : (
               <YouTubeStage
+                key={liveOccurrence?.id ?? "live"}
                 url={webinar.youtube_url!}
                 title={webinar.title}
                 startedAt={liveStartedAt}

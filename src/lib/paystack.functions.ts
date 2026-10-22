@@ -131,7 +131,8 @@ export const verifyProTransfer = createServerFn({ method: "POST" })
     return { active: true, periodEnd };
   });
 
-// One-time purchase of simulated viewers for a webinar (₦1000 per 100).
+// Purchase of simulated viewers for a webinar: ₦1000 per 100, running 30 days
+// (each purchase is a viewer_boosts row; see viewer-boosts.server.ts).
 // Not a subscription — no plan on the transaction, so the webhook treats it
 // as a one-off charge (see paystack.ts, viewer_boost branch).
 export const initializeViewerBoostCheckout = createServerFn({ method: "POST" })

@@ -194,8 +194,12 @@ function AttendeeLive() {
 
   // When a NEW occurrence (different from the one that just ended) goes live,
   // reset sessionEnded so the new session plays automatically.
+  // Only for viewers without a personal link: a registrant belongs to their own
+  // showing, so after it ends they stay on "Session ended" (their replay comes
+  // by email) rather than being shown someone else's showing.
   const liveOccurrence_id = liveOccurrence?.id;
   useEffect(() => {
+    if (t) return;
     if (liveOccurrence_id && liveOccurrence_id !== lastEndedOccIdRef.current) {
       setSessionEnded(false);
     }

@@ -1442,6 +1442,20 @@ function WebinarDetail() {
   const verifyBoost = useServerFn(verifyViewerBoost);
   const [boostQty, setBoostQty] = useState(100);
   const [boostBusy, setBoostBusy] = useState(false);
+  // Boosts run 30 days each; list the ones still running with their end dates.
+  const { data: activeBoosts } = useQuery({
+    queryKey: ["viewer-boosts", id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("viewer_boosts" as any)
+        .select("id,quantity,expires_at,source")
+        .eq("webinar_id", id)
+        .gt("expires_at", new Date().toISOString())
+        .order("expires_at", { ascending: true });
+      return (data ?? []) as unknown as { id: string; quantity: number; expires_at: string; source: string }[];
+    },
+    refetchInterval: 60_000,
+  });
 
   async function handleBuyViewers() {
     setBoostBusy(true);
@@ -1455,7 +1469,7 @@ function WebinarDetail() {
           accessToken,
           webinarId: id,
           quantity: qty,
-          callbackUrl: `${window.location.origin}/dashboard/webinars/${id}?boost=success`,
+          callbackUrl: `${window.location.origin}/dashboard/webinars/${id}?tab=room&boost=success`,
         },
       });
       window.location.href = authorizationUrl;
@@ -1473,7 +1487,7 @@ function WebinarDetail() {
     if (!sp.has("boost")) return;
     const reference = sp.get("reference") || sp.get("trxref");
     // Clean the query string so a refresh doesn't re-run this.
-    window.history.replaceState({}, "", window.location.pathname);
+    window.history.replaceState({}, "", `${window.location.pathname}?tab=room`);
     (async () => {
       try {
         const sess = await supabase.auth.getSession();
@@ -1481,7 +1495,7 @@ function WebinarDetail() {
         if (accessToken && reference) {
           const r = await verifyBoost({ data: { accessToken, reference } });
           if (r.credited) {
-            toast.success(`Payment confirmed — added ${r.quantity} simulated viewers.`);
+            toast.success(`Payment confirmed — ${r.quantity} viewers added for 30 days.`);
           } else {
             toast.error("We couldn't confirm that payment yet. If you were charged, it'll update shortly.");
           }
@@ -1493,6 +1507,7 @@ function WebinarDetail() {
         let n = 0;
         const iv = setInterval(() => {
           qc.invalidateQueries({ queryKey: ["webinar", id] });
+          qc.invalidateQueries({ queryKey: ["viewer-boosts", id] });
           if (++n >= 5) clearInterval(iv);
         }, 2000);
       }
@@ -1929,10 +1944,28 @@ function WebinarDetail() {
               <h2 className="text-base font-semibold">Simulated viewers</h2>
             </div>
             <p className="mb-3 text-xs text-muted-foreground">
-              Boost the live viewer count attendees see — ₦1,000 per 100 viewers. Added on top of real viewers, with a natural ramp.
+              Boost the live viewer count attendees see — ₦1,000 per 100 viewers for 30 days. Added on top of real viewers, with a natural ramp.
+              Boosts don't renew on their own; we email you 3 days before one ends.
             </p>
             <div className="mb-3 rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm">
-              Current boost: <span className="font-semibold">{(webinar as any)?.simulated_viewers ?? 0}</span> viewers
+              <div>
+                Current boost: <span className="font-semibold">{((webinar as any)?.simulated_viewers ?? 0).toLocaleString()}</span> viewers
+              </div>
+              {!!activeBoosts?.length && (
+                <ul className="mt-2 space-y-1 border-t border-border pt-2 text-xs text-muted-foreground">
+                  {activeBoosts.map((b) => {
+                    const daysLeft = Math.max(0, Math.ceil((new Date(b.expires_at).getTime() - Date.now()) / 86_400_000));
+                    return (
+                      <li key={b.id} className="flex justify-between gap-3">
+                        <span>{b.quantity.toLocaleString()} viewers{b.source === "legacy" ? " · earlier purchase" : ""}</span>
+                        <span className={daysLeft <= 3 ? "font-medium text-amber-400" : ""}>
+                          ends {new Date(b.expires_at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} · {daysLeft} day{daysLeft === 1 ? "" : "s"} left
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
             <div className="space-y-3">
               <div className="space-y-1.5">
@@ -1978,7 +2011,7 @@ function WebinarDetail() {
                 disabled={boostBusy || boostQty < 100}
                 className="w-full bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90"
               >
-                {boostBusy ? "Loading…" : `Buy ${boostQty} viewers · ₦${((boostQty / 100) * 1000).toLocaleString()}`}
+                {boostBusy ? "Loading…" : `Buy ${boostQty} viewers for 30 days · ₦${((boostQty / 100) * 1000).toLocaleString()}`}
               </Button>
             </div>
           </div>

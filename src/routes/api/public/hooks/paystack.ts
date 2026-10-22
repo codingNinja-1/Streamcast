@@ -130,7 +130,7 @@ async function routeEvent(evt: PaystackEvent) {
             await createAdminNotification({
               userId, type: "payment", emailed: true,
               title: `Payment successful — ${naira(evt.data.amount)}`,
-              body: `Your purchase of ${Math.floor(qty)} simulated viewers was successful.`,
+              body: `Your purchase of ${Math.floor(qty)} simulated viewers was successful. They run for 30 days.`,
               metadata: { webinar_id: webinarId, reference: evt.data.reference },
             });
           }

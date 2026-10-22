@@ -394,14 +394,16 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
         video_offset_seconds: m.video_offset_seconds,
         reaction_delay_seconds: m.reaction_delay_seconds ?? null,
         user_id: null,
+        is_ai: true,
       }));
       // A new run replaces the old AI chat; otherwise two sets of replies pile
-      // up on the same sentences. Real attendee messages are left alone.
+      // up on the same sentences. Real attendee messages (is_ai false, even
+      // from attendees without an account) are left alone.
       const { error: clearError } = await supabase
         .from("chat_messages")
         .delete()
         .eq("webinar_id", webinarId)
-        .is("user_id", null);
+        .eq("is_ai" as any, true);
       if (clearError) throw clearError;
       const { error } = await supabase.from("chat_messages").insert(rows);
       if (error) throw error;
@@ -422,7 +424,7 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
       .from("chat_messages")
       .delete()
       .eq("webinar_id", webinarId)
-      .is("user_id", null);
+      .eq("is_ai" as any, true);
     if (error) return toast.error(error.message);
     toast.success("AI chat cleared");
   }

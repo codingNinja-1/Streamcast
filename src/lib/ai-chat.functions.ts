@@ -239,7 +239,7 @@ Respond with ONLY a valid JSON array, no markdown, no explanation:
 const SENTENCES_PER_CALL = 40;
 const PARALLEL_CALLS = 4;
 
-async function generateSentenceReplies(opts: {
+export async function generateSentenceReplies(opts: {
   webinarTitle: string;
   sentences: Sentence[];
   firstIndex: number;

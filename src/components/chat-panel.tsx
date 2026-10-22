@@ -3,11 +3,13 @@ import { Send } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
-// How long to hold a replay chat message back after its recorded moment —
-// the typing time. AI replies are stamped with the second their sentence
-// finishes (plus 0-2s of variation), so this puts each reply 2-4s after the
-// speaker stops talking.
-const REACTION_DELAY_SECONDS = 2;
+// How long to hold an AI chat message back after its recorded moment. Each
+// message carries its own delay: reply-per-sentence chat is stamped when its
+// sentence finishes and saves 2s (typing time); older AI chat is stamped when
+// the line it reacts to STARTS and has none, so it keeps the original 10s
+// (sentence finishes ~4s + read-and-type ~6s). One shared value made one kind
+// or the other run early.
+const LEGACY_REACTION_DELAY_SECONDS = 10;
 // Supabase returns at most 1,000 rows a request; an hour-long replay with a
 // reply per sentence has more, so history loads in pages up to this cap.
 const PAGE_SIZE = 1000;
@@ -20,6 +22,7 @@ type Message = {
   created_at: string;
   user_id: string | null;
   video_offset_seconds: number | null;
+  reaction_delay_seconds?: number | null;
 };
 
 export function ChatPanel({
@@ -76,7 +79,7 @@ export function ChatPanel({
       for (let from = 0; from < MAX_HISTORY; from += PAGE_SIZE) {
         let query = supabase
           .from("chat_messages")
-          .select("id, display_name, body, created_at, user_id, video_offset_seconds")
+          .select("id, display_name, body, created_at, user_id, video_offset_seconds, reaction_delay_seconds")
           .eq("webinar_id", webinarId);
         // Video streams load the whole replay chat (revealed by offset below);
         // non-video live streams only need messages since the session started.
@@ -110,23 +113,24 @@ export function ChatPanel({
   }, [webinarId, since, videoTime == null]);
 
   // Video mode: reveal messages "reached" by the video timeline.
-  // - Pre-generated AI chat is held back by REACTION_DELAY_SECONDS so reactions
-  //   trail the content instead of appearing ahead of the point being made.
+  // - Pre-generated AI chat is held back by its own delay (see
+  //   LEGACY_REACTION_DELAY_SECONDS) so reactions trail the point being made.
   // - Live posts (arrived over realtime this session) show immediately — they're
   //   real, not scripted, so no delay.
   // Ordering is by the moment each message *reveals* (offset, plus the delay for
   // AI), not DB insert time — otherwise a live post (inserted "now") sinks below
   // AI messages that belong later in the video. Pre-show (videoTime=null, no
   // since): show nothing. Non-simulated live (since set): show all, insert order.
+  const delayOf = (m: Message) => m.reaction_delay_seconds ?? LEGACY_REACTION_DELAY_SECONDS;
   const revealKey = (m: Message) => {
     const off = m.video_offset_seconds ?? 0;
-    return liveIdsRef.current.has(m.id) ? off : off + REACTION_DELAY_SECONDS;
+    return liveIdsRef.current.has(m.id) ? off : off + delayOf(m);
   };
   const visibleMessages = videoTime != null
     ? messages
         .filter((m) =>
           liveIdsRef.current.has(m.id) ||
-          (m.video_offset_seconds != null && m.video_offset_seconds + REACTION_DELAY_SECONDS <= videoTime)
+          (m.video_offset_seconds != null && m.video_offset_seconds + delayOf(m) <= videoTime)
         )
         .sort((a, b) => revealKey(a) - revealKey(b) || a.id - b.id)
     : since

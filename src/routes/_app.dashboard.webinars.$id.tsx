@@ -392,6 +392,7 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
         display_name: m.display_name,
         body: m.body,
         video_offset_seconds: m.video_offset_seconds,
+        reaction_delay_seconds: m.reaction_delay_seconds ?? null,
         user_id: null,
       }));
       // A new run replaces the old AI chat; otherwise two sets of replies pile

@@ -79,6 +79,9 @@ export type GeneratedMessage = {
   display_name: string;
   body: string;
   video_offset_seconds: number;
+  // Seconds the room waits after the offset (see chat-panel). Reply-per-sentence
+  // chat is stamped at the sentence's end, so it only needs typing time.
+  reaction_delay_seconds?: number;
 };
 
 const TranscriptCueSchema = z.object({ start: z.number(), end: z.number(), text: z.string() });
@@ -285,6 +288,7 @@ Respond with ONLY a JSON array, no markdown:
         display_name: String(it.display_name).slice(0, 40),
         body: String(it.body).slice(0, 200),
         video_offset_seconds: Math.ceil(s.end) + ((opts.firstIndex + k) % 3),
+        reaction_delay_seconds: 2,
       });
     }
     return { messages, ok: true };

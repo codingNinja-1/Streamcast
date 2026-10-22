@@ -123,15 +123,20 @@ function AttendeeLive() {
     refetchInterval: 10000,
   });
 
-  // The showing named in a shared link, if it's still running.
-  const { data: sharedOcc } = useQuery({
-    queryKey: ["shared-occ", webinar?.id, sharedOccId],
-    enabled: !!webinar?.is_automated && !!webinar?.id && !!sharedOccId && !t,
+  // Viewers without a personal link stay in the showing they joined: the one
+  // named in a shared link, or the one that was live when they arrived. Showings
+  // overlap (a long video every 30 minutes), so "whatever is live now" changes
+  // under an open page; following it restarted the video mid-session.
+  const [joinedOccId, setJoinedOccId] = useState<string | null>(sharedOccId ?? null);
+  const playedJoinedRef = useRef(false);
+  const { data: joinedOcc } = useQuery({
+    queryKey: ["joined-occ", webinar?.id, joinedOccId],
+    enabled: !!webinar?.is_automated && !!webinar?.id && !!joinedOccId && !t,
     queryFn: async () => {
       const { data } = await supabase
         .from("webinar_occurrences")
         .select("id, starts_at, ends_at, status, live_started_at")
-        .eq("id", sharedOccId!)
+        .eq("id", joinedOccId!)
         .eq("webinar_id", webinar!.id)
         .maybeSingle();
       return data as { id: string; starts_at: string; ends_at: string; status: string; live_started_at: string | null } | null;
@@ -183,27 +188,33 @@ function AttendeeLive() {
     },
   });
 
+  // Once a viewer's showing ends it stays ended ("Session ended"); a later
+  // showing starting doesn't pull them back to the start of the video.
   const [sessionEnded, setSessionEnded] = useState(false);
-  const lastEndedOccIdRef = useRef<string | null>(null);
 
   const handleEnded = useCallback((occurrenceId: string) => {
-    lastEndedOccIdRef.current = occurrenceId;
     setSessionEnded(true);
     endOccurrence.mutate(occurrenceId);
   }, []);
 
-  // When a NEW occurrence (different from the one that just ended) goes live,
-  // reset sessionEnded so the new session plays automatically.
-  // Only for viewers without a personal link: a registrant belongs to their own
-  // showing, so after it ends they stay on "Session ended" (their replay comes
-  // by email) rather than being shown someone else's showing.
-  const liveOccurrence_id = liveOccurrence?.id;
+  // The joined showing, as soon as either query has it (no flash of the
+  // countdown while its own row loads).
+  const pinnedOcc = joinedOccId
+    ? (joinedOcc?.id === joinedOccId ? joinedOcc : liveOccurrence?.id === joinedOccId ? liveOccurrence : null)
+    : null;
+
   useEffect(() => {
-    if (t) return;
-    if (liveOccurrence_id && liveOccurrence_id !== lastEndedOccIdRef.current) {
-      setSessionEnded(false);
+    if (t || !webinar?.is_automated) return;
+    if (joinedOccId && pinnedOcc) {
+      if (pinnedOcc.status === "live") playedJoinedRef.current = true;
+      // Watched it to the end (ended elsewhere, e.g. by the scheduler).
+      else if (playedJoinedRef.current) setSessionEnded(true);
+      // A shared link to a showing that already finished: join what's on now.
+      else setJoinedOccId(null);
+      return;
     }
-  }, [liveOccurrence_id]);
+    if (!joinedOccId && liveOccurrence?.id) setJoinedOccId(liveOccurrence.id);
+  }, [t, webinar?.is_automated, joinedOccId, pinnedOcc?.status, liveOccurrence?.id]);
 
   // Auto-start the occurrence at its scheduled time so all attendees sync simultaneously
   useEffect(() => {
@@ -230,12 +241,16 @@ function AttendeeLive() {
 
   // Which occurrence to play. An attendee who joined via a registration token
   // is pinned to THEIR OWN slot — they wait for it and are never dropped into
-  // an earlier showing that happens to be live. Token-less viewers join the
-  // showing from a shared link while it runs, otherwise whatever is live now.
+  // an earlier showing that happens to be live. Token-less viewers play the
+  // showing they joined (see joinedOccId) until it ends.
   const hasOwnOccurrence = !!t && !!webinar?.is_automated;
   const liveOccToPlay = hasOwnOccurrence
     ? (regInfo?.status === "live" ? regInfo : null)
-    : (sharedOcc?.status === "live" ? sharedOcc : (liveOccurrence ?? null));
+    : joinedOccId
+      ? (pinnedOcc?.status === "live" ? pinnedOcc : null)
+      : (liveOccurrence ?? null);
+  // Joined showing still loading: hold the countdown overlay back meanwhile.
+  const resolvingJoined = !hasOwnOccurrence && !!joinedOccId && !pinnedOcc;
 
   // Which occurrence the pre-show countdown targets (and may client-side start).
   // Token holders wait for THEIR slot; token-less viewers wait for the webinar's
@@ -453,7 +468,7 @@ function AttendeeLive() {
               )}
 
               {/* Countdown modal — overlays when not live */}
-              {!liveOccToPlay && !sessionEnded && !loadingLiveOcc && (
+              {!liveOccToPlay && !sessionEnded && !loadingLiveOcc && !resolvingJoined && (
                 <div className="absolute inset-0 z-30 flex items-center justify-center bg-background/80 backdrop-blur-sm">
                   <div className="mx-4 w-full max-w-sm rounded-2xl border border-border bg-card p-8 text-center shadow-2xl">
                     {awaitOccurrence ? (

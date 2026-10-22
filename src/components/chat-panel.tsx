@@ -23,6 +23,7 @@ type Message = {
   user_id: string | null;
   video_offset_seconds: number | null;
   reaction_delay_seconds?: number | null;
+  is_ai?: boolean;
 };
 
 export function ChatPanel({
@@ -51,10 +52,10 @@ export function ChatPanel({
   const [name, setName] = useState(() => localStorage.getItem("chat_display_name") ?? "");
   const [nameConfirmed, setNameConfirmed] = useState(() => !!localStorage.getItem("chat_display_name"));
   const bottomRef = useRef<HTMLDivElement>(null);
-  // Ids that arrived over realtime during THIS session = genuinely-live posts.
-  // Pre-generated AI chat is loaded in the initial history query, never over
-  // realtime, so this cleanly separates "someone just typed" from "scripted
-  // reaction". Live posts skip the reaction delay and appear immediately.
+  // Ids of real messages typed during THIS session. They skip the reaction
+  // delay and appear immediately. AI chat that arrives over realtime (the host
+  // re-saving it while rooms are open) is not added here: it's revealed by its
+  // video offset like the rest, instead of flooding the room all at once.
   const liveIdsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
@@ -79,7 +80,7 @@ export function ChatPanel({
       for (let from = 0; from < MAX_HISTORY; from += PAGE_SIZE) {
         let query = supabase
           .from("chat_messages")
-          .select("id, display_name, body, created_at, user_id, video_offset_seconds, reaction_delay_seconds")
+          .select("id, display_name, body, created_at, user_id, video_offset_seconds, reaction_delay_seconds, is_ai")
           .eq("webinar_id", webinarId);
         // Video streams load the whole replay chat (revealed by offset below);
         // non-video live streams only need messages since the session started.
@@ -103,8 +104,19 @@ export function ChatPanel({
         { event: "INSERT", schema: "public", table: "chat_messages", filter: `webinar_id=eq.${webinarId}` },
         (payload) => {
           const m = payload.new as Message;
-          liveIdsRef.current.add(m.id);
+          if (!m.is_ai) liveIdsRef.current.add(m.id);
           setMessages((prev) => (prev.some((p) => p.id === m.id) ? prev : [...prev, m]));
+        }
+      )
+      // Replaced or cleared AI chat leaves open rooms too. Supabase can't filter
+      // delete events by column, so this hears every delete and drops the id
+      // only if this room has it.
+      .on(
+        "postgres_changes",
+        { event: "DELETE", schema: "public", table: "chat_messages" },
+        (payload) => {
+          const id = (payload.old as { id?: number })?.id;
+          if (id != null) setMessages((prev) => prev.filter((p) => p.id !== id));
         }
       )
       .subscribe();

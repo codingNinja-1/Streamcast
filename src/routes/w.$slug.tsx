@@ -141,7 +141,8 @@ function RegistrationForm() {
       void saveSource(webinar.slug, row.join_token);
       trackWebinarEvent(webinar.slug, "Lead", { content_name: webinar.title });
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "Could not register");
+      // Supabase errors are plain objects, not Error instances; show their message.
+      toast.error((err as { message?: string } | null)?.message || "Could not register");
     } finally {
       setBusy(false);
     }

@@ -182,7 +182,8 @@ function EmbedForm() {
         "*",
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not register");
+      // Supabase errors are plain objects, not Error instances; show their message.
+      toast.error((err as { message?: string } | null)?.message || "Could not register");
     } finally {
       setBusy(false);
     }

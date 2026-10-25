@@ -8,6 +8,7 @@ import { runAdminNotifications } from "@/lib/admin-notify";
 import { runTransferRenewals } from "@/lib/pro-transfer.server";
 import { runNurture } from "@/lib/nurture.server";
 import { runViewerBoosts } from "@/lib/viewer-boosts.server";
+import { runBillOutbox } from "@/lib/bill-mail.server";
 
 // Single combined endpoint pinged every minute by an external cron
 // (cron-job.org). The pinger only waits ~30s, but on busy minutes (sessions
@@ -75,7 +76,7 @@ async function runTick(origin: string) {
   try {
     // Tasks touch different tables, so run concurrently; each is isolated so a
     // slow or failing one can't discard the others' results.
-    const [scheduler, email, cleanup, transcripts, notifications, renewals, nurture, boosts] = await Promise.all([
+    const [scheduler, email, cleanup, transcripts, notifications, renewals, nurture, boosts, bill] = await Promise.all([
       settle(runScheduler()),
       settle(runEmailDispatcher(origin)),
       settle(runRecordingCleanup()),
@@ -84,8 +85,9 @@ async function runTick(origin: string) {
       settle(runTransferRenewals(origin)),
       settle(runNurture(origin)),
       settle(runViewerBoosts(origin)),
+      settle(runBillOutbox()),
     ]);
-    const result = { scheduler, email, cleanup, transcripts, notifications, renewals, nurture, boosts };
+    const result = { scheduler, email, cleanup, transcripts, notifications, renewals, nurture, boosts, bill };
     const ms = Date.now() - startedAt;
     const failed = Object.entries(result).filter(([, r]) => r && typeof r === "object" && "error" in r);
     if (failed.length) console.error(`[tick] ${ms}ms, task errors:`, JSON.stringify(Object.fromEntries(failed)));

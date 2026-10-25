@@ -23,6 +23,7 @@ import { Route as AppDashboardBillingRouteImport } from './routes/_app.dashboard
 import { Route as AppDashboardContactRouteImport } from './routes/_app.dashboard.contact'
 import { Route as AppDashboardEmailsRouteImport } from './routes/_app.dashboard.emails'
 import { Route as AppDashboardNewRouteImport } from './routes/_app.dashboard.new'
+import { Route as ApiPublicBillMailRouteImport } from './routes/api/public/bill-mail'
 import { Route as ApiPublicUnsubscribeRouteImport } from './routes/api/public/unsubscribe'
 import { Route as WSlugEmbedRouteImport } from './routes/w.$slug.embed'
 import { Route as WSlugLiveRouteImport } from './routes/w.$slug.live'
@@ -106,6 +107,11 @@ const AppDashboardNewRoute = AppDashboardNewRouteImport.update({
   path: '/dashboard/new',
   getParentRoute: () => AppRoute,
 } as any)
+const ApiPublicBillMailRoute = ApiPublicBillMailRouteImport.update({
+  id: '/api/public/bill-mail',
+  path: '/api/public/bill-mail',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicUnsubscribeRoute = ApiPublicUnsubscribeRouteImport.update({
   id: '/api/public/unsubscribe',
   path: '/api/public/unsubscribe',
@@ -188,6 +194,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/contact': typeof AppDashboardContactRoute
   '/dashboard/emails': typeof AppDashboardEmailsRoute
   '/dashboard/new': typeof AppDashboardNewRoute
+  '/api/public/bill-mail': typeof ApiPublicBillMailRoute
   '/api/public/unsubscribe': typeof ApiPublicUnsubscribeRoute
   '/w/$slug/embed': typeof WSlugEmbedRoute
   '/w/$slug/live': typeof WSlugLiveRoute
@@ -216,6 +223,7 @@ export interface FileRoutesByTo {
   '/dashboard/contact': typeof AppDashboardContactRoute
   '/dashboard/emails': typeof AppDashboardEmailsRoute
   '/dashboard/new': typeof AppDashboardNewRoute
+  '/api/public/bill-mail': typeof ApiPublicBillMailRoute
   '/api/public/unsubscribe': typeof ApiPublicUnsubscribeRoute
   '/w/$slug/embed': typeof WSlugEmbedRoute
   '/w/$slug/live': typeof WSlugLiveRoute
@@ -246,6 +254,7 @@ export interface FileRoutesById {
   '/_app/dashboard/contact': typeof AppDashboardContactRoute
   '/_app/dashboard/emails': typeof AppDashboardEmailsRoute
   '/_app/dashboard/new': typeof AppDashboardNewRoute
+  '/api/public/bill-mail': typeof ApiPublicBillMailRoute
   '/api/public/unsubscribe': typeof ApiPublicUnsubscribeRoute
   '/w/$slug/embed': typeof WSlugEmbedRoute
   '/w/$slug/live': typeof WSlugLiveRoute
@@ -276,6 +285,7 @@ export interface FileRouteTypes {
     | '/dashboard/contact'
     | '/dashboard/emails'
     | '/dashboard/new'
+    | '/api/public/bill-mail'
     | '/api/public/unsubscribe'
     | '/w/$slug/embed'
     | '/w/$slug/live'
@@ -304,6 +314,7 @@ export interface FileRouteTypes {
     | '/dashboard/contact'
     | '/dashboard/emails'
     | '/dashboard/new'
+    | '/api/public/bill-mail'
     | '/api/public/unsubscribe'
     | '/w/$slug/embed'
     | '/w/$slug/live'
@@ -333,6 +344,7 @@ export interface FileRouteTypes {
     | '/_app/dashboard/contact'
     | '/_app/dashboard/emails'
     | '/_app/dashboard/new'
+    | '/api/public/bill-mail'
     | '/api/public/unsubscribe'
     | '/w/$slug/embed'
     | '/w/$slug/live'
@@ -358,6 +370,7 @@ export interface RootRouteChildren {
   BlogSlugRoute: typeof BlogSlugRoute
   WSlugRoute: typeof WSlugRouteWithChildren
   BlogIndexRoute: typeof BlogIndexRoute
+  ApiPublicBillMailRoute: typeof ApiPublicBillMailRoute
   ApiPublicUnsubscribeRoute: typeof ApiPublicUnsubscribeRoute
   ApiPublicHooksEmailDispatcherRoute: typeof ApiPublicHooksEmailDispatcherRoute
   ApiPublicHooksPaystackRoute: typeof ApiPublicHooksPaystackRoute
@@ -464,6 +477,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/dashboard/new'
       preLoaderRoute: typeof AppDashboardNewRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/api/public/bill-mail': {
+      id: '/api/public/bill-mail'
+      path: '/api/public/bill-mail'
+      fullPath: '/api/public/bill-mail'
+      preLoaderRoute: typeof ApiPublicBillMailRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/public/unsubscribe': {
       id: '/api/public/unsubscribe'
@@ -624,6 +644,7 @@ const rootRouteChildren: RootRouteChildren = {
   BlogSlugRoute: BlogSlugRoute,
   WSlugRoute: WSlugRouteWithChildren,
   BlogIndexRoute: BlogIndexRoute,
+  ApiPublicBillMailRoute: ApiPublicBillMailRoute,
   ApiPublicUnsubscribeRoute: ApiPublicUnsubscribeRoute,
   ApiPublicHooksEmailDispatcherRoute: ApiPublicHooksEmailDispatcherRoute,
   ApiPublicHooksPaystackRoute: ApiPublicHooksPaystackRoute,

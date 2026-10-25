@@ -1,7 +1,7 @@
 import { createFileRoute, Link, Outlet, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ExternalLink, Copy, Trash2, Users, Radio, Youtube, Save, Pencil, CreditCard, Upload, CheckCircle2, Film, Code2, Sparkles, MessageSquare, Trash, FileText, X, Lock, Target, BarChart3 } from "lucide-react";
+import { ArrowLeft, CornerDownRight, ExternalLink, Copy, Trash2, Users, Radio, Youtube, Save, Pencil, CreditCard, Upload, CheckCircle2, Film, Code2, Sparkles, MessageSquare, Trash, FileText, X, Lock, Target, BarChart3 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
@@ -25,7 +25,7 @@ import { isMetaPixelId, isTikTokPixelId } from "@/lib/pixels";
 import { taggedLink } from "@/lib/traffic-source";
 import { toast } from "sonner";
 
-const TABS = ["showings", "room", "registrants", "emails", "handouts", "promote"] as const;
+const TABS = ["showings", "room", "comments", "registrants", "emails", "handouts", "promote"] as const;
 type Tab = (typeof TABS)[number];
 
 export const Route = createFileRoute("/_app/dashboard/webinars/$id")({
@@ -1301,6 +1301,158 @@ function NowPlaying({ occ, label, webinarId, durationMin, payMin, payLabel }: { 
   );
 }
 
+// ---------- Comments tab ----------
+
+type ChatRow = { id: number; display_name: string; body: string; created_at: string; user_id: string | null; video_offset_seconds: number | null; reply_to_id: number | null };
+
+// Real attendee comments (not AI chat, not the host) and the host's replies.
+function useComments(webinarId: string, hostId: string) {
+  return useQuery({
+    queryKey: ["comments", webinarId],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("chat_messages")
+        .select("id,display_name,body,created_at,user_id,video_offset_seconds,reply_to_id" as any)
+        .eq("webinar_id", webinarId)
+        .eq("is_ai" as any, false)
+        .order("created_at", { ascending: false })
+        .limit(1000);
+      const rows = (data ?? []) as unknown as ChatRow[];
+      const replies = new Map<number, ChatRow[]>();
+      for (const r of rows) {
+        if (r.reply_to_id != null && r.user_id === hostId) replies.set(r.reply_to_id, [...(replies.get(r.reply_to_id) ?? []), r]);
+      }
+      const comments = rows.filter((r) => r.user_id !== hostId);
+      return { comments, replies, unanswered: comments.filter((c) => !replies.has(c.id)).length };
+    },
+    refetchInterval: 30_000,
+  });
+}
+
+function UnansweredBadge({ webinarId, hostId }: { webinarId: string; hostId: string }) {
+  const { data } = useComments(webinarId, hostId);
+  if (!data?.unanswered) return null;
+  return <span className="rounded-full bg-primary px-1.5 py-0.5 font-mono text-[10px] font-bold leading-none text-primary-foreground">{data.unanswered}</span>;
+}
+
+const videoClock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+function CommentsInbox({ webinar, canReply }: { webinar: any; canReply: boolean }) {
+  const qc = useQueryClient();
+  const { data, isLoading } = useComments(webinar.id, webinar.host_id);
+  const [filter, setFilter] = useState<"unanswered" | "all">("unanswered");
+  const [openId, setOpenId] = useState<number | null>(null);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+
+  const list = (data?.comments ?? []).filter((c) => filter === "all" || !data?.replies.has(c.id));
+
+  async function sendReply(c: ChatRow) {
+    const body = draft.trim();
+    if (!body) return;
+    setSending(true);
+    const { data: u } = await supabase.auth.getUser();
+    const name = (u.user?.user_metadata?.display_name as string | undefined) || u.user?.email?.split("@")[0] || "Host";
+    // Placed just after the comment in the video, so later showings replay the
+    // question and the answer together.
+    const { error } = await supabase.rpc("post_chat_message" as any, {
+      _webinar_id: webinar.id,
+      _display_name: name.slice(0, 60),
+      _body: body.slice(0, 500),
+      _video_offset_seconds: c.video_offset_seconds != null ? c.video_offset_seconds + 15 : null,
+      _join_token: null,
+      _reply_to_id: c.id,
+    });
+    setSending(false);
+    if (error) return toast.error(error.message || "Reply didn't send.");
+    setDraft("");
+    setOpenId(null);
+    toast.success("Reply posted. It shows in the chat right after their comment.");
+    qc.invalidateQueries({ queryKey: ["comments", webinar.id] });
+  }
+
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">Comments</h2>
+          <p className="text-sm text-muted-foreground">
+            What real attendees typed in the chat, from every showing. Your reply appears in the chat right after their comment, in open rooms and in later showings.
+          </p>
+        </div>
+        <div className="flex gap-1 rounded-full border border-border p-1 text-sm">
+          {(["unanswered", "all"] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              onClick={() => setFilter(f)}
+              className={`rounded-full px-3 py-1 ${filter === f ? "bg-primary/15 font-semibold text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              {f === "unanswered" ? `Unanswered${data?.unanswered ? ` · ${data.unanswered}` : ""}` : "All"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {!canReply && (
+        <p className="rounded-xl border border-border bg-muted/30 px-4 py-2 text-xs text-muted-foreground">Only the webinar's host can reply.</p>
+      )}
+      {isLoading ? (
+        <p className="text-sm text-muted-foreground">Loading comments…</p>
+      ) : list.length === 0 ? (
+        <p className="rounded-2xl border border-dashed border-border p-6 text-sm text-muted-foreground">
+          {filter === "unanswered" && data?.comments.length ? "You've answered every comment." : "No comments from attendees yet."}
+        </p>
+      ) : (
+        <ul className="space-y-3">
+          {list.map((c) => {
+            const answers = data?.replies.get(c.id) ?? [];
+            return (
+              <li key={c.id} className="rounded-2xl border border-border bg-card/70 p-4">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <span className="font-semibold">{c.display_name}</span>
+                  <span className="font-mono text-[11px] tracking-wider text-muted-foreground">
+                    {c.video_offset_seconds != null ? `AT ${videoClock(c.video_offset_seconds)} · ` : ""}
+                    {new Date(c.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: webinar.timezone || "Africa/Lagos" }).toUpperCase()}
+                  </span>
+                  {!answers.length && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">Needs reply</span>}
+                </div>
+                <p className="mt-1 whitespace-pre-wrap break-words text-[15px]">{c.body}</p>
+                {answers.map((a) => (
+                  <div key={a.id} className="mt-3 flex items-start gap-2 border-l-2 border-amber-400/60 pl-3 text-sm">
+                    <CornerDownRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <div><span className="font-medium text-amber-400">{a.display_name}</span> <span className="text-foreground">{a.body}</span></div>
+                  </div>
+                ))}
+                {canReply && (openId === c.id ? (
+                  <div className="mt-3 space-y-2">
+                    <textarea
+                      autoFocus
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                      maxLength={500}
+                      rows={2}
+                      placeholder={`Reply to ${c.display_name}…`}
+                      className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                    />
+                    <div className="flex gap-2">
+                      <Button size="sm" onClick={() => sendReply(c)} disabled={sending || !draft.trim()}>{sending ? "Sending…" : "Send reply"}</Button>
+                      <Button size="sm" variant="ghost" onClick={() => { setOpenId(null); setDraft(""); }}>Cancel</Button>
+                    </div>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => { setOpenId(c.id); setDraft(""); }} className="mt-2 text-sm font-medium text-primary hover:underline">
+                    {answers.length ? "Reply again" : "Reply"}
+                  </button>
+                ))}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 // ---------- Emails tab ----------
 
 function EmailsOverview({ webinarId }: { webinarId: string }) {
@@ -1740,6 +1892,7 @@ function WebinarDetail() {
   const navItems: { key: Tab; label: string; count?: number }[] = [
     { key: "showings", label: "Showings" },
     { key: "room", label: "Room" },
+    { key: "comments", label: "Comments" },
     { key: "registrants", label: "Registrants", count: registrations?.length ?? 0 },
     { key: "emails", label: "Emails" },
     { key: "handouts", label: "Handouts" },
@@ -1764,6 +1917,7 @@ function WebinarDetail() {
             >
               {n.label}
               {n.count != null && <span className="font-mono text-xs text-muted-foreground">{n.count.toLocaleString()}</span>}
+              {n.key === "comments" && <UnansweredBadge webinarId={webinar.id} hostId={webinar.host_id} />}
             </button>
           ))}
         </nav>
@@ -2107,6 +2261,8 @@ function WebinarDetail() {
           )}
 
           {tab === "emails" && <EmailsOverview webinarId={webinar.id} />}
+
+          {tab === "comments" && <CommentsInbox webinar={webinar} canReply={webinar.host_id === user?.id} />}
 
           {tab === "handouts" && <HandoutsSection webinarId={webinar.id} />}
 

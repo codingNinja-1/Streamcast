@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Send } from "lucide-react";
+import { Send, CornerDownRight, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
@@ -24,6 +24,7 @@ type Message = {
   video_offset_seconds: number | null;
   reaction_delay_seconds?: number | null;
   is_ai?: boolean;
+  reply_to_id?: number | null;
 };
 
 export function ChatPanel({
@@ -48,6 +49,8 @@ export function ChatPanel({
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  // The message the host is answering (host only; see post_chat_message).
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [authUserId, setAuthUserId] = useState<string | null>(null);
   const [name, setName] = useState(() => localStorage.getItem("chat_display_name") ?? "");
   const [nameConfirmed, setNameConfirmed] = useState(() => !!localStorage.getItem("chat_display_name"));
@@ -80,7 +83,7 @@ export function ChatPanel({
       for (let from = 0; from < MAX_HISTORY; from += PAGE_SIZE) {
         let query = supabase
           .from("chat_messages")
-          .select("id, display_name, body, created_at, user_id, video_offset_seconds, reaction_delay_seconds, is_ai")
+          .select("id, display_name, body, created_at, user_id, video_offset_seconds, reaction_delay_seconds, is_ai, reply_to_id")
           .eq("webinar_id", webinarId);
         // Video streams load the whole replay chat (revealed by offset below);
         // non-video live streams only need messages since the session started.
@@ -173,13 +176,16 @@ export function ChatPanel({
       _body: text.trim().slice(0, 500),
       _video_offset_seconds: videoTime != null ? Math.floor(videoTime) : null,
       _join_token: joinToken ?? null,
+      _reply_to_id: replyTo?.id ?? null,
     });
-    if (!error) setText("");
+    if (!error) { setText(""); setReplyTo(null); }
     else toast.error("Message didn't send. Please try again.");
     setBusy(false);
   }
 
   const card = variant === "card";
+  const viewerIsHost = !!hostId && authUserId === hostId;
+  const byId = new Map(messages.map((m) => [m.id, m]));
   return (
     <aside
       className={card
@@ -204,8 +210,15 @@ export function ChatPanel({
         )}
         {visibleMessages.slice(-150).map((m) => {
           const isHost = hostId && m.user_id === hostId;
+          const parent = m.reply_to_id != null ? byId.get(m.reply_to_id) : undefined;
           return (
-            <div key={m.id} className="space-y-0.5">
+            <div key={m.id} className="group space-y-0.5">
+              {parent && (
+                <div className="mb-1 flex items-start gap-1.5 border-l-2 border-amber-400/50 pl-2 text-xs text-muted-foreground">
+                  <CornerDownRight className="mt-0.5 h-3 w-3 shrink-0" />
+                  <span className="line-clamp-2"><span className="font-medium">{parent.display_name}:</span> {parent.body}</span>
+                </div>
+              )}
               <div className="flex items-baseline gap-2">
                 <span className={`text-xs ${card ? "font-medium" : "font-semibold"} ${isHost ? "text-amber-400" : card ? "text-muted-foreground" : "text-primary"}`}>
                   {m.display_name}
@@ -214,6 +227,15 @@ export function ChatPanel({
                   <span className="rounded bg-amber-400/20 px-1 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-400">
                     Host
                   </span>
+                )}
+                {viewerIsHost && !isHost && (
+                  <button
+                    type="button"
+                    onClick={() => setReplyTo(m)}
+                    className="ml-auto text-[11px] font-medium text-primary opacity-70 hover:opacity-100 md:opacity-0 md:group-hover:opacity-100"
+                  >
+                    Reply
+                  </button>
                 )}
               </div>
               <p className={`${card ? "text-[15px] font-medium" : "text-sm"} leading-snug text-foreground break-words`}>{m.body}</p>
@@ -247,11 +269,22 @@ export function ChatPanel({
           </div>
         ) : (
           <>
+            {replyTo && (
+              <div className="flex items-start gap-2 rounded-md bg-muted/60 px-2.5 py-1.5 text-xs">
+                <CornerDownRight className="mt-0.5 h-3 w-3 shrink-0 text-amber-400" />
+                <span className="line-clamp-2 flex-1 text-muted-foreground">
+                  Replying to <span className="font-medium text-foreground">{replyTo.display_name}</span>: {replyTo.body}
+                </span>
+                <button type="button" onClick={() => setReplyTo(null)} aria-label="Cancel reply" className="text-muted-foreground hover:text-foreground">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
             <form onSubmit={send} className="flex gap-2">
               <input
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder="Say something…"
+                placeholder={replyTo ? `Reply to ${replyTo.display_name}…` : "Say something…"}
                 disabled={busy}
                 maxLength={300}
                 className="flex-1 rounded-md border border-input bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring"

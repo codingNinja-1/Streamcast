@@ -18,7 +18,8 @@ import { adminEndWebinarSession, adminDeleteWebinar } from "@/lib/admin-webinars
 import { NurtureSettings } from "@/components/nurture-settings";
 import { whatsappLink } from "@/lib/phone";
 import { toast } from "sonner";
-import { PageHeader } from "@/components/page-header";
+import { PageHeader, StatTile } from "@/components/page-header";
+import { getBillOverview, type BillAdminUser } from "@/lib/admin-bill.functions";
 
 function naira(kobo: number) {
   return `₦${(kobo / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
@@ -30,6 +31,7 @@ const TABS = [
   { key: "users", label: "Users" },
   { key: "webinars", label: "Webinars" },
   { key: "emails", label: "Emails" },
+  { key: "bill", label: "Bill" },
   { key: "settings", label: "Settings" },
 ] as const;
 type AdminTab = (typeof TABS)[number]["key"];
@@ -717,6 +719,8 @@ function AdminPage() {
         </>
       )}
 
+      {tab === "bill" && <BillAdmin />}
+
       {tab === "settings" && (
         <>
         {/* Pricing + referral program settings */}
@@ -993,6 +997,118 @@ function WeeklyBars({ title, values, format }: { title: string; values: number[]
         <span>8 wks ago</span>
         <span>total {format(total)}</span>
         <span>now</span>
+      </div>
+    </div>
+  );
+}
+
+// Convo Bill (bill.everconvo.com) sign-ups: separate accounts from Convo's
+// own users, read through an admin-only server function.
+function BillAdmin() {
+  const fetchBill = useServerFn(getBillOverview);
+  const [filter, setFilter] = useState<"all" | "confirmed" | "unconfirmed">("all");
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["admin-bill"],
+    queryFn: async () => {
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) throw new Error("Not signed in");
+      return fetchBill({ data: { accessToken } });
+    },
+    refetchInterval: 60_000,
+  });
+
+  const list = data?.users ?? [];
+  const shown = filter === "all" ? list : list.filter((u) => (filter === "confirmed" ? u.confirmed : !u.confirmed));
+  const date = (s: string | null) => (s ? new Date(s).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
+
+  function exportCsv() {
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const head = ["Email", "Name", "Business", "Confirmed", "Signed up", "Last sign-in", "Invoices", "Invoiced (NGN)", "Last invoice"];
+    const rows = shown.map((u: BillAdminUser) => [u.email, u.name ?? "", u.business ?? "", u.confirmed ? "yes" : "no", u.createdAt, u.lastSignInAt ?? "", u.invoices, u.invoicedTotal, u.lastInvoiceAt ?? ""].map(esc).join(","));
+    // BOM first so Excel opens it as UTF-8 (names with accents, ₦).
+    const csv = "\ufeff" + [head.map(esc).join(","), ...rows].join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `convo-bill-signups-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${shown.length} sign-up${shown.length === 1 ? "" : "s"}.`);
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold">Convo Bill sign-ups</h2>
+          <p className="text-sm text-muted-foreground">
+            People who created an account on <a href="https://bill.everconvo.com" target="_blank" rel="noreferrer" className="text-primary hover:underline">bill.everconvo.com</a> to download or share an invoice. Separate from Convo users.
+          </p>
+        </div>
+        <Button variant="outline" onClick={exportCsv} disabled={!shown.length}>Export CSV</Button>
+      </div>
+
+      {error && <p className="rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{(error as Error).message}</p>}
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatTile label="SIGNED UP" value={data ? data.total.toLocaleString() : "—"} hint={data ? `${data.last24h} today · ${data.last7d} this week` : undefined} />
+        <StatTile label="CONFIRMED EMAIL" value={data ? data.confirmed.toLocaleString() : "—"} hint={data && data.total ? `${Math.round((data.confirmed / data.total) * 100)}% of sign-ups` : undefined} tone="good" />
+        <StatTile label="INVOICES SAVED" value={data ? data.invoices.toLocaleString() : "—"} hint={data ? `by ${data.usersWithInvoices} ${data.usersWithInvoices === 1 ? "person" : "people"}` : undefined} />
+        <StatTile label="NOT CONFIRMED" value={data ? (data.total - data.confirmed).toLocaleString() : "—"} hint="Signed up, never clicked the email link" />
+      </div>
+
+      <div>
+        <div className="mb-3 flex gap-1.5 text-xs">
+          {([["all", `All ${list.length}`], ["confirmed", `Confirmed ${data?.confirmed ?? 0}`], ["unconfirmed", `Not confirmed ${list.length - (data?.confirmed ?? 0)}`]] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setFilter(key)}
+              className={`rounded-full px-3 py-1 ${filter === key ? "bg-primary text-primary-foreground" : "border border-border text-muted-foreground hover:text-foreground"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="overflow-hidden rounded-2xl border border-border bg-card/70">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[860px] text-sm">
+              <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
+                <tr>
+                  <th className="p-3">Email</th>
+                  <th className="p-3">Name</th>
+                  <th className="p-3">Business</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3 text-right">Invoices</th>
+                  <th className="p-3 text-right">Invoiced</th>
+                  <th className="p-3">Signed up</th>
+                  <th className="p-3">Last active</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.length === 0 ? (
+                  <tr><td colSpan={8} className="p-4 text-center text-muted-foreground">{isLoading ? "Loading…" : "No sign-ups yet."}</td></tr>
+                ) : shown.map((u) => (
+                  <tr key={u.email} className="border-b border-border/50 last:border-0">
+                    <td className="p-3"><a href={`mailto:${u.email}`} className="text-primary hover:underline">{u.email}</a></td>
+                    <td className="p-3 text-muted-foreground">{u.name || "—"}</td>
+                    <td className="p-3 text-muted-foreground">{u.business || "—"}</td>
+                    <td className="p-3">
+                      {u.confirmed
+                        ? <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-500">Confirmed</span>
+                        : <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">Not confirmed</span>}
+                    </td>
+                    <td className="p-3 text-right tabular-nums">{u.invoices}</td>
+                    <td className="p-3 text-right tabular-nums text-muted-foreground">{u.invoicedTotal ? naira(u.invoicedTotal * 100) : "—"}</td>
+                    <td className="whitespace-nowrap p-3 text-muted-foreground">{date(u.createdAt)}</td>
+                    <td className="whitespace-nowrap p-3 text-muted-foreground">{date(u.lastInvoiceAt ?? u.lastSignInAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
     </div>
   );

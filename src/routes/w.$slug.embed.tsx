@@ -210,17 +210,46 @@ function EmbedForm() {
     return () => ro.disconnect();
   }, [webinar.slug]);
 
+  // Snippets pasted before the auto-resize script have a fixed iframe height
+  // (400 or 460px) that a form with a headline, countdown and phone field
+  // outgrows, leaving a scrollbar. When the frame is shorter than the form,
+  // tighten the spacing so it fits; loosen again if the frame grows to the
+  // full height.
+  const [compact, setCompact] = useState(false);
+  const fullHeightRef = useRef(0);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || window.parent === window) return;
+    const check = () => {
+      const h = el.getBoundingClientRect().height;
+      if (!compact) {
+        fullHeightRef.current = h;
+        if (h > window.innerHeight + 1) setCompact(true);
+      } else if (window.innerHeight >= fullHeightRef.current) {
+        setCompact(false);
+      }
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    window.addEventListener("resize", check);
+    return () => { ro.disconnect(); window.removeEventListener("resize", check); };
+  }, [compact]);
+  const sp = compact
+    ? { outer: 4, card: 14, gap: 7, input: 34, rule: 8, label: 2, button: 38, foot: 6 }
+    : { outer: 12, card: 20, gap: 10, input: 38, rule: 12, label: 4, button: 42, foot: 12 };
+
   const joinUrl = done ? `${window.location.origin}/w/${webinar.slug}/live?t=${done.token}` : "";
 
   const inputStyle: React.CSSProperties = {
-    width: "100%", height: 38, borderRadius: 8, padding: "0 10px", fontSize: 14,
+    width: "100%", height: sp.input, borderRadius: 8, padding: "0 10px", fontSize: 14,
     background: p.inputBg, color: p.text, border: `1px solid ${p.inputBorder}`, outline: "none",
   };
-  const labelStyle: React.CSSProperties = { fontSize: 12, fontWeight: 500, color: p.muted, display: "block", marginBottom: 4 };
+  const labelStyle: React.CSSProperties = { fontSize: 12, fontWeight: 500, color: p.muted, display: "block", marginBottom: sp.label };
 
   return (
-    <div ref={rootRef} data-convo-embed="" style={{ background: "transparent", padding: 12, fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif" }}>
-      <div style={{ width: "100%", borderRadius: 16, border: `1px solid ${p.border}`, background: p.bg, padding: 20, boxSizing: "border-box" }}>
+    <div ref={rootRef} data-convo-embed="" style={{ background: "transparent", padding: sp.outer, fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif" }}>
+      <div style={{ width: "100%", borderRadius: 16, border: `1px solid ${p.border}`, background: p.bg, padding: sp.card, boxSizing: "border-box" }}>
         {headline?.trim() && (
           <div style={{ marginBottom: 4, fontSize: 17, fontWeight: 700, color: p.text }}>{headline.trim()}</div>
         )}
@@ -236,7 +265,7 @@ function EmbedForm() {
           </div>
         )}
 
-        <div style={{ margin: "12px 0", height: 1, background: p.border }} />
+        <div style={{ margin: `${sp.rule}px 0`, height: 1, background: p.border }} />
 
         {done ? (
           <div style={{ textAlign: "center" }}>
@@ -251,7 +280,7 @@ function EmbedForm() {
             </a>
           </div>
         ) : (
-          <form onSubmit={register} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <form onSubmit={register} style={{ display: "flex", flexDirection: "column", gap: sp.gap }}>
             {webinar.is_automated && (
               <div>
                 <label style={labelStyle}>Pick a session</label>
@@ -279,13 +308,13 @@ function EmbedForm() {
               </div>
             )}
             <button type="submit" disabled={busy || (webinar.is_automated && occurrences.length === 0)}
-              style={{ height: 42, width: "100%", borderRadius: 8, border: "none", background: brand, color: "#fff", fontSize: 15, fontWeight: 600, cursor: busy ? "default" : "pointer", opacity: busy ? 0.7 : 1 }}>
+              style={{ height: sp.button, width: "100%", borderRadius: 8, border: "none", background: brand, color: "#fff", fontSize: 15, fontWeight: 600, cursor: busy ? "default" : "pointer", opacity: busy ? 0.7 : 1 }}>
               {busy ? "Registering…" : buttonLabel}
             </button>
           </form>
         )}
 
-        <p style={{ marginTop: 12, textAlign: "center", fontSize: 10, color: p.muted }}>
+        <p style={{ marginTop: sp.foot, marginBottom: 0, textAlign: "center", fontSize: 10, color: p.muted }}>
           Powered by <a href="/" target="_blank" rel="noreferrer" style={{ color: p.muted }}>Convo</a>
         </p>
       </div>

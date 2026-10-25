@@ -232,7 +232,7 @@ export function ChatPanel({
                   <button
                     type="button"
                     onClick={() => setReplyTo(m)}
-                    className="ml-auto text-[11px] font-medium text-primary opacity-70 hover:opacity-100 md:opacity-0 md:group-hover:opacity-100"
+                    className="ml-auto rounded px-1.5 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary/10"
                   >
                     Reply
                   </button>

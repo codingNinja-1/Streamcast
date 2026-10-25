@@ -113,6 +113,11 @@
     font-feature-settings: "cv11", "ss01";
   }
   html { color-scheme: dark; }
+  /* The embeddable registration form sits on the host's own page: see-through,
+     and with a normal color-scheme, since a frame whose scheme differs from
+     the page around it gets an opaque backdrop from the browser. */
+  html:has([data-convo-embed]),
+  html:has([data-convo-embed]) body { background: transparent; color-scheme: normal; }
 }
 
 @layer utilities {

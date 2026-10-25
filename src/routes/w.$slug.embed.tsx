@@ -1,5 +1,5 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
@@ -188,6 +188,28 @@ function EmbedForm() {
     }
   }
 
+  // The page around the card is see-through (styles.css, keyed on
+  // data-convo-embed). This repeats it inline for browsers without :has().
+  useEffect(() => {
+    const els = [document.documentElement, document.body];
+    els.forEach((el) => { el.style.background = "transparent"; });
+    document.documentElement.style.colorScheme = "normal";
+  }, []);
+
+  // Report the form's real height so the host page's snippet can size the
+  // iframe to fit: no inner scrollbar, whatever fields, headline or countdown
+  // are on, and after the "You're registered" view swaps in.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || window.parent === window) return;
+    const send = () => window.parent.postMessage({ type: "convo:embed-height", slug: webinar.slug, height: Math.ceil(el.getBoundingClientRect().height) }, "*");
+    send();
+    const ro = new ResizeObserver(send);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [webinar.slug]);
+
   const joinUrl = done ? `${window.location.origin}/w/${webinar.slug}/live?t=${done.token}` : "";
 
   const inputStyle: React.CSSProperties = {
@@ -197,7 +219,7 @@ function EmbedForm() {
   const labelStyle: React.CSSProperties = { fontSize: 12, fontWeight: 500, color: p.muted, display: "block", marginBottom: 4 };
 
   return (
-    <div style={{ background: "transparent", padding: 12, fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif" }}>
+    <div ref={rootRef} data-convo-embed="" style={{ background: "transparent", padding: 12, fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif" }}>
       <div style={{ width: "100%", borderRadius: 16, border: `1px solid ${p.border}`, background: p.bg, padding: 20, boxSizing: "border-box" }}>
         {headline?.trim() && (
           <div style={{ marginBottom: 4, fontSize: 17, fontWeight: 700, color: p.text }}>{headline.trim()}</div>

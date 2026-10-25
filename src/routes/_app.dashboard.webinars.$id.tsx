@@ -1009,8 +1009,21 @@ function EmbedSection({ slug }: { slug: string }) {
   if (collectPhone) params.set("phone", "1");
   const qs = params.toString();
   const embedUrl = base + (qs ? `?${qs}` : "");
-  const height = collectPhone ? 460 : 400;
-  const snippet = `<iframe\n  src="${embedUrl}"\n  width="100%"\n  height="${height}"\n  style="border:none;border-radius:12px;max-width:440px;display:block;"\n  allowtransparency="true"\n></iframe>`;
+  // Starting height (countdown showing); the script below then sizes the frame
+  // to the form's real height, which it reports from inside the iframe.
+  const height = 410 + (collectPhone ? 66 : 0) + (headline.trim() ? 28 : 0);
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const snippet = `<iframe\n  src="${embedUrl}"\n  data-convo-embed\n  width="100%"\n  height="${height}"\n  style="border:none;max-width:440px;display:block;"\n  allowtransparency="true"\n></iframe>\n<script>\nwindow.addEventListener("message", function (e) {\n  if (e.origin !== "${origin}" || !e.data || e.data.type !== "convo:embed-height") return;\n  document.querySelectorAll("iframe[data-convo-embed]").forEach(function (f) {\n    if (f.contentWindow === e.source) f.style.height = e.data.height + "px";\n  });\n});\n</script>`;
+
+  // The live preview resizes the same way the snippet does on a host's page.
+  const [previewHeight, setPreviewHeight] = useState<number | null>(null);
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.origin === window.location.origin && e.data?.type === "convo:embed-height" && e.data.slug === slug) setPreviewHeight(e.data.height);
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, [slug]);
 
   async function copy() {
     await navigator.clipboard.writeText(snippet);
@@ -1026,6 +1039,7 @@ function EmbedSection({ slug }: { slug: string }) {
       </div>
       <p className="text-sm text-muted-foreground">
         Paste this snippet anywhere on your sales page — Webflow, Framer, WordPress, or raw HTML. Customize it to match your brand.
+        It sizes itself to fit the form, so there's never a scrollbar inside it.
       </p>
 
       {/* Customization controls */}
@@ -1064,8 +1078,8 @@ function EmbedSection({ slug }: { slug: string }) {
         <div>
           <Label className="text-xs">Live preview</Label>
           <div className="mt-1.5 grid place-items-center rounded-lg border border-border bg-muted/40 p-2" style={{ minHeight: 300 }}>
-            <iframe key={embedUrl} src={embedUrl} title="Embed preview" width="100%" height={height}
-              style={{ border: "none", borderRadius: 12, maxWidth: 440, display: "block" }} />
+            <iframe key={embedUrl} src={embedUrl} title="Embed preview" width="100%" height={previewHeight ?? height}
+              style={{ border: "none", maxWidth: 440, display: "block" }} />
           </div>
         </div>
       </div>

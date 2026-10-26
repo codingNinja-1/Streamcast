@@ -5,6 +5,7 @@ import { runEmailDispatcher } from "./email-dispatcher";
 import { runRecordingCleanup } from "@/lib/recording-cleanup.functions";
 import { runTranscriptHarvest } from "@/lib/mux.functions";
 import { runAdminNotifications } from "@/lib/admin-notify";
+import { runRegistrationEmails } from "@/lib/registration-notify.server";
 import { runTransferRenewals } from "@/lib/pro-transfer.server";
 import { runNurture } from "@/lib/nurture.server";
 import { runViewerBoosts } from "@/lib/viewer-boosts.server";
@@ -76,18 +77,19 @@ async function runTick(origin: string) {
   try {
     // Tasks touch different tables, so run concurrently; each is isolated so a
     // slow or failing one can't discard the others' results.
-    const [scheduler, email, cleanup, transcripts, notifications, renewals, nurture, boosts, bill] = await Promise.all([
+    const [scheduler, email, cleanup, transcripts, notifications, registrations, renewals, nurture, boosts, bill] = await Promise.all([
       settle(runScheduler()),
       settle(runEmailDispatcher(origin)),
       settle(runRecordingCleanup()),
       settle(runTranscriptHarvest()),
       settle(runAdminNotifications()),
+      settle(runRegistrationEmails(origin)),
       settle(runTransferRenewals(origin)),
       settle(runNurture(origin)),
       settle(runViewerBoosts(origin)),
       settle(runBillOutbox()),
     ]);
-    const result = { scheduler, email, cleanup, transcripts, notifications, renewals, nurture, boosts, bill };
+    const result = { scheduler, email, cleanup, transcripts, notifications, registrations, renewals, nurture, boosts, bill };
     const ms = Date.now() - startedAt;
     const failed = Object.entries(result).filter(([, r]) => r && typeof r === "object" && "error" in r);
     if (failed.length) console.error(`[tick] ${ms}ms, task errors:`, JSON.stringify(Object.fromEntries(failed)));

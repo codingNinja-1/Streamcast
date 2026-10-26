@@ -5,7 +5,9 @@ export function naira(kobo?: number) {
   return `₦${((kobo ?? 0) / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
 }
 
-// Cron task: email admins any un-emailed notifications (e.g. new signups) and
+// Cron task: email admins any un-emailed admin-wide notifications (e.g. new
+// signups; personal ones such as a host's registrations go to that host, see
+// registration-notify.server.ts) and
 // prune notifications past their 30-day expiry. Bounded per run for the cron
 // budget. Called from the /tick hook.
 export async function runAdminNotifications() {
@@ -16,6 +18,7 @@ export async function runAdminNotifications() {
     .from("notifications" as any)
     .select("id,title,body")
     .eq("email_sent", false)
+    .is("user_id", null)
     .gt("expires_at", nowIso)
     .order("created_at", { ascending: true })
     .limit(10);

@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { isAdminUser } from "@/lib/admin-check.server";
 import type { Database } from "@/integrations/supabase/types";
 import { toSentences, type Sentence } from "@/lib/transcript-sentences";
 
@@ -21,9 +22,10 @@ async function assertHostAndPlan(webinarId: string, accessToken: string) {
     .eq("id", webinarId)
     .single();
   if (!w) throw new Error("Webinar not found");
-  if (w.host_id !== userId) throw new Error("Not the host");
+  if (w.host_id !== userId && !(await isAdminUser(userId))) throw new Error("Not the host");
 
-  const { data: plan } = await supabaseAdmin.rpc("get_user_plan" as any, { _user_id: userId });
+  // The webinar's host needs Pro, whoever is editing it.
+  const { data: plan } = await supabaseAdmin.rpc("get_user_plan" as any, { _user_id: w.host_id });
   if (plan !== "pro") throw new Error("AI replay chat is a Pro feature. Upgrade to unlock it.");
 
   return w;

@@ -14,6 +14,8 @@ import { parseYouTubeId } from "@/lib/youtube";
 import { fetchYouTubeDuration } from "@/lib/youtube.functions";
 import { getMuxVideoDuration } from "@/lib/mux.functions";
 import { PageHeader } from "@/components/page-header";
+import { useAuth } from "@/hooks/use-auth";
+import { useIsAdmin } from "@/hooks/use-is-admin";
 
 export const Route = createFileRoute("/_app/dashboard/webinars/$id/edit")({
   component: EditWebinar,
@@ -31,6 +33,8 @@ function toLocalInput(iso: string) {
 function EditWebinar() {
   const { id } = Route.useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const { isAdmin } = useIsAdmin();
 
   const { data: webinar, isLoading } = useQuery({
     queryKey: ["webinar", id],
@@ -129,7 +133,8 @@ function EditWebinar() {
           ? { type: "weekly", slots: weeklySlots }
           : { type: recType, times }
         : null;
-      const { error } = await supabase
+      // .select() so an update that RLS skips is reported instead of "updated".
+      const { data: saved, error } = await supabase
         .from("webinars")
         .update({
           title,
@@ -141,8 +146,10 @@ function EditWebinar() {
           timezone: tz,
           youtube_url: youtubeUrl.trim() || null,
         })
-        .eq("id", id);
+        .eq("id", id)
+        .select("id");
       if (error) throw error;
+      if (!saved?.length) throw new Error("You don't have permission to edit this webinar.");
       if (isAutomated) {
         await supabase.rpc("generate_webinar_occurrences", { _webinar_id: id });
       }
@@ -161,6 +168,11 @@ function EditWebinar() {
         <ArrowLeft className="h-4 w-4" /> Back
       </Link>
       <PageHeader eyebrow="EDIT" title={title || "Edit webinar"} subtitle="Change the details, schedule or video. Registrants keep their links." />
+      {isAdmin && webinar.host_id !== user?.id && (
+        <div className="mt-6 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-foreground">
+          <span className="font-semibold">Admin access.</span> This is another host's webinar. Changes you save here go to their account.
+        </div>
+      )}
 
       {/* Two columns on wide screens: the details on the left, the schedule on the right */}
       <form onSubmit={handleSubmit} className="mt-8 grid items-start gap-6 xl:grid-cols-2">

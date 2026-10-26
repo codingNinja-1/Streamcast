@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import Mux from "@mux/mux-node";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { isAdminUser } from "@/lib/admin-check.server";
 import type { Database } from "@/integrations/supabase/types";
 
 const db = supabaseAdmin as any;
@@ -30,7 +31,7 @@ async function assertHost(webinarId: string, accessToken: string) {
     .eq("id", webinarId)
     .single();
   if (!w) throw new Error("Webinar not found");
-  if (w.host_id !== userId) throw new Error("Not the host");
+  if (w.host_id !== userId && !(await isAdminUser(userId))) throw new Error("Not the host");
   return w;
 }
 

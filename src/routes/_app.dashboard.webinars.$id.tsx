@@ -177,8 +177,11 @@ function parseCountries(stored: string | null): string[] {
   return stored.split(",").map((s) => s.trim()).filter((s) => s && s !== "International mix" && CHAT_COUNTRIES.includes(s));
 }
 
-function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCountry, initialTranscript }: { webinarId: string; title: string; durationMin: number; muxAssetId: string | null; initialCountry: string | null; initialTranscript: TranscriptCue[] | null }) {
-  const { isPro, isLoading: planLoading } = useUserPlan();
+function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCountry, initialTranscript, unlocked = false }: { webinarId: string; title: string; durationMin: number; muxAssetId: string | null; initialCountry: string | null; initialTranscript: TranscriptCue[] | null; unlocked?: boolean }) {
+  const plan = useUserPlan();
+  // An admin editing someone else's webinar: the server checks the host's plan.
+  const isPro = plan.isPro || unlocked;
+  const planLoading = plan.isLoading && !unlocked;
   const [countries, setCountries] = useState<string[]>(parseCountries(initialCountry));
   // Value passed to the generator: the selected countries, or "International mix".
   const country = countries.length ? countries.join(", ") : "International mix";
@@ -1517,7 +1520,7 @@ function WebinarDetail() {
   const setTab = (t: Tab) => navigate({ to: "/dashboard/webinars/$id", params: { id }, search: t === "showings" ? {} : { tab: t }, replace: true });
   const matchRoute = useMatchRoute();
   const qc = useQueryClient();
-  const { isPro } = useUserPlan();
+  const { isPro: ownPro } = useUserPlan();
   const { user } = useAuth();
   const { isAdmin } = useIsAdmin();
   const adminEnd = useServerFn(adminEndWebinarSession);
@@ -1846,6 +1849,11 @@ function WebinarDetail() {
     );
   }
 
+  // An admin can edit any host's webinar. Their own plan doesn't lock the
+  // tools: the server and database check the host's plan where it matters.
+  const editingAsAdmin = isAdmin && webinar.host_id !== user?.id;
+  const isPro = ownPro || editingAsAdmin;
+
   const publicUrl = `${window.location.origin}/w/${webinar.slug}`;
   // Recurring webinars are a Pro feature. Grandfathered free hosts keep their
   // existing automated webinar but can't ADD a video to it without upgrading.
@@ -1937,6 +1945,11 @@ function WebinarDetail() {
         </nav>
 
         <div className="min-w-0 space-y-6">
+          {editingAsAdmin && (
+            <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-foreground">
+              <span className="font-semibold">Admin access.</span> This is another host's webinar. Changes you make here save to their account.
+            </div>
+          )}
           {/* Header: thumbnail, title, schedule line, actions */}
           <div className="flex flex-wrap items-start gap-5">
             <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-2xl border border-border bg-muted sm:w-56">
@@ -2226,7 +2239,7 @@ function WebinarDetail() {
           </div>
               </div>
               <div className="min-w-0 space-y-5 xl:col-span-2">
-                <AiChatSection webinarId={webinar.id} title={webinar.title} durationMin={webinar.duration_min} muxAssetId={(webinar as any).mux_asset_id ?? null} initialCountry={(webinar as any).chat_country ?? null} initialTranscript={(webinar as any).transcript_cues ?? null} />
+                <AiChatSection webinarId={webinar.id} title={webinar.title} durationMin={webinar.duration_min} muxAssetId={(webinar as any).mux_asset_id ?? null} initialCountry={(webinar as any).chat_country ?? null} initialTranscript={(webinar as any).transcript_cues ?? null} unlocked={editingAsAdmin} />
                 <RecordingsSection webinarId={webinar.id} />
               </div>
             </div>

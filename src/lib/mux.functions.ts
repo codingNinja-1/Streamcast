@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import Mux from "@mux/mux-node";
 import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { isAdminUser } from "@/lib/admin-check.server";
 import type { Database } from "@/integrations/supabase/types";
 
 function getMux() {
@@ -101,7 +102,7 @@ async function assertAssetAccess(assetId: string, userId: string) {
     ...((webinars ?? []) as { host_id: string }[]).map((w) => w.host_id),
     ...((recordings ?? []) as any[]).map((r) => r?.webinars?.host_id as string | undefined),
   ].filter(Boolean);
-  if (owners.some((o) => o !== userId)) throw new Error("Not the host");
+  if (owners.some((o) => o !== userId) && !(await isAdminUser(userId))) throw new Error("Not the host");
 }
 
 export type TranscriptCue = { start: number; end: number; text: string };
@@ -185,8 +186,8 @@ export const getMuxTranscript = createServerFn({ method: "POST" })
     // Cache hit → instant (the harvester usually populates this before the host asks).
     if (data.webinarId) {
       const { data: w } = await supabaseAdmin.from("webinars").select("host_id,transcript_cues").eq("id", data.webinarId).maybeSingle();
-      // Only the webinar's host may read or overwrite its stored transcript.
-      if (!w || (w as any).host_id !== userId) throw new Error("Not the host");
+      // Only the webinar's host (or an admin) may read or overwrite its stored transcript.
+      if (!w || ((w as any).host_id !== userId && !(await isAdminUser(userId)))) throw new Error("Not the host");
       const cached = (w as any)?.transcript_cues as TranscriptCue[] | null;
       if (Array.isArray(cached) && cached.length) {
         return { ready: true as const, errored: false, cues: cached, plainText: cached.map((c) => c.text).join(" ") };

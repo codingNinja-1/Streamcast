@@ -12,7 +12,8 @@ import { ShareButton } from "@/components/share-button";
 import { parseYouTubeId } from "@/lib/youtube";
 import { scheduleLine, thumbnailUrl } from "@/lib/webinar-display";
 import { fetchYouTubeDuration } from "@/lib/youtube.functions";
-import { createMuxUpload, getMuxUploadStatus, deleteMuxAsset, getMuxTranscript, type TranscriptCue } from "@/lib/mux.functions";
+import { getMuxTranscript, type TranscriptCue } from "@/lib/mux.functions";
+import { MuxVideoUpload, ProVideoLock } from "@/components/mux-video-upload";
 import { getRecordings, promoteRecordingToReplay, finalizeRecording } from "@/lib/recording.functions";
 import { generateAiChat, extractScriptText, type GeneratedMessage } from "@/lib/ai-chat.functions";
 import { toSentences } from "@/lib/transcript-sentences";
@@ -631,20 +632,6 @@ function AiChatSection({ webinarId, title, durationMin, muxAssetId, initialCount
           </div>
         </div>
       )}
-    </div>
-  );
-}
-
-function ProVideoLock() {
-  return (
-    <div className="rounded-lg border border-primary/30 bg-primary/5 p-3">
-      <div className="flex items-center gap-1.5 text-sm font-medium">
-        <Lock className="h-3.5 w-3.5 text-primary" /> Pro feature
-      </div>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Adding a video to a recurring webinar requires Pro.{" "}
-        <Link to="/dashboard/billing" className="text-primary underline">Upgrade</Link> to unlock.
-      </p>
     </div>
   );
 }
@@ -1687,84 +1674,7 @@ function WebinarDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Mux upload state
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [uploadStatus, setUploadStatus] = useState<"idle" | "uploading" | "processing" | "ready" | "error">("idle");
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [uploadId, setUploadId] = useState<string | null>(null);
-  const createUpload = useServerFn(createMuxUpload);
-  const getUploadStatus = useServerFn(getMuxUploadStatus);
-  const deleteAsset = useServerFn(deleteMuxAsset);
   const ytDuration = useServerFn(fetchYouTubeDuration);
-
-  async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadStatus("uploading");
-    setUploadProgress(0);
-    try {
-      const { data: sess } = await supabase.auth.getSession();
-      const accessToken = sess.session?.access_token;
-      if (!accessToken) throw new Error("Not signed in");
-      const origin = window.location.origin;
-      const { uploadId: uid, uploadUrl } = await createUpload({ data: { corsOrigin: origin, accessToken } });
-      setUploadId(uid);
-      await new Promise<void>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.upload.onprogress = (ev) => {
-          if (ev.lengthComputable) setUploadProgress(Math.round((ev.loaded / ev.total) * 100));
-        };
-        xhr.onload = () => (xhr.status < 400 ? resolve() : reject(new Error("Upload failed")));
-        xhr.onerror = () => reject(new Error("Upload failed"));
-        xhr.open("PUT", uploadUrl);
-        xhr.send(file);
-      });
-      setUploadStatus("processing");
-      setUploadProgress(100);
-      // Poll for asset readiness
-      const poll = setInterval(async () => {
-        try {
-          const result = await getUploadStatus({ data: { uploadId: uid, accessToken } });
-          if (result.assetStatus === "ready" && result.playbackId && result.assetId) {
-            clearInterval(poll);
-            const { error } = await supabase
-              .from("webinars")
-              .update({ mux_asset_id: result.assetId, mux_playback_id: result.playbackId } as any)
-              .eq("id", id);
-            if (error) throw error;
-            qc.invalidateQueries({ queryKey: ["webinar", id] });
-            setUploadStatus("ready");
-            toast.success("Video ready!");
-          } else if (result.assetStatus === "errored") {
-            clearInterval(poll);
-            setUploadStatus("error");
-            toast.error("Video processing failed");
-          }
-        } catch { clearInterval(poll); setUploadStatus("error"); }
-      }, 3000);
-    } catch (err) {
-      setUploadStatus("error");
-      toast.error((err as Error).message);
-    }
-  }
-
-  async function handleRemoveMux() {
-    const w = webinar as any;
-    if (!w?.mux_asset_id) return;
-    if (!confirm("Remove this video? It will be deleted from Mux.")) return;
-    try {
-      const { data: sess } = await supabase.auth.getSession();
-      const accessToken = sess.session?.access_token;
-      if (!accessToken) throw new Error("Not signed in");
-      await deleteAsset({ data: { assetId: w.mux_asset_id, accessToken } });
-      await supabase.from("webinars").update({ mux_asset_id: null, mux_playback_id: null } as any).eq("id", id);
-      qc.invalidateQueries({ queryKey: ["webinar", id] });
-      setUploadStatus("idle");
-      toast.success("Video removed");
-    } catch (err) {
-      toast.error((err as Error).message);
-    }
-  }
 
   useEffect(() => {
     setYoutubeUrl(webinar?.youtube_url ?? "");
@@ -2050,43 +1960,12 @@ function WebinarDetail() {
             <p className="mb-3 text-xs text-muted-foreground">
               {(webinar as any)?.mux_playback_id ? "Video uploaded and ready." : "Upload your webinar video for precise sync and no overlays."}
             </p>
-            {(webinar as any)?.mux_playback_id && uploadStatus !== "uploading" && uploadStatus !== "processing" ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-400">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Ready
-                </div>
-                {!videoLocked && (
-                  <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
-                    <Upload className="mr-1 h-3.5 w-3.5" /> Replace
-                  </Button>
-                )}
-                <Button variant="ghost" size="sm" onClick={handleRemoveMux}>Remove</Button>
-              </div>
-            ) : videoLocked ? (
-              <ProVideoLock />
-            ) : uploadStatus === "uploading" ? (
-              <div className="space-y-1.5">
-                <div className="text-xs text-muted-foreground">Uploading… {uploadProgress}%</div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                  <div className="h-full bg-gradient-primary transition-all" style={{ width: `${uploadProgress}%` }} />
-                </div>
-              </div>
-            ) : uploadStatus === "processing" ? (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-                Processing…
-              </div>
-            ) : uploadStatus === "error" ? (
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-destructive">Upload failed</span>
-                <Button variant="outline" size="sm" onClick={() => { setUploadStatus("idle"); fileInputRef.current?.click(); }}>Retry</Button>
-              </div>
-            ) : (
-              <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
-                <Upload className="mr-1 h-3.5 w-3.5" /> Upload video
-              </Button>
-            )}
-            <input ref={fileInputRef} type="file" accept="video/*" className="hidden" onChange={handleFileSelect} />
+            <MuxVideoUpload
+              webinarId={id}
+              muxAssetId={(webinar as any)?.mux_asset_id ?? null}
+              muxPlaybackId={(webinar as any)?.mux_playback_id ?? null}
+              locked={videoLocked}
+            />
           </div>
           {/* YouTube */}
           <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">

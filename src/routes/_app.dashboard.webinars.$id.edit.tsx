@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Plus, X, Video } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
@@ -16,6 +16,8 @@ import { getMuxVideoDuration } from "@/lib/mux.functions";
 import { PageHeader } from "@/components/page-header";
 import { useAuth } from "@/hooks/use-auth";
 import { useIsAdmin } from "@/hooks/use-is-admin";
+import { useUserPlan } from "@/hooks/use-user-plan";
+import { MuxVideoUpload } from "@/components/mux-video-upload";
 
 export const Route = createFileRoute("/_app/dashboard/webinars/$id/edit")({
   component: EditWebinar,
@@ -35,6 +37,7 @@ function EditWebinar() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { isAdmin } = useIsAdmin();
+  const { isPro } = useUserPlan();
 
   const { data: webinar, isLoading } = useQuery({
     queryKey: ["webinar", id],
@@ -97,8 +100,12 @@ function EditWebinar() {
     }
   }
 
+  // Fill the form once. The webinar refetches after a video upload, and that
+  // must not wipe edits that haven't been saved yet.
+  const filled = useRef(false);
   useEffect(() => {
-    if (!webinar) return;
+    if (!webinar || filled.current) return;
+    filled.current = true;
     setTitle(webinar.title);
     setDescription(webinar.description ?? "");
     setDate(toLocalInput(webinar.scheduled_at));
@@ -115,6 +122,18 @@ function EditWebinar() {
   }, [webinar]);
 
   if (isLoading || !webinar) return <div className="p-10 text-center text-muted-foreground">Loading…</div>;
+
+  const editingAsAdmin = isAdmin && webinar.host_id !== user?.id;
+  // Same rule as the database: a recurring webinar's host needs Pro to add a
+  // video. An admin's own plan doesn't matter; the database checks the host's.
+  const videoLocked = !!webinar.is_automated && !isPro && !editingAsAdmin;
+
+  function videoReady(seconds: number | null) {
+    if (!seconds) return;
+    const mins = Math.min(480, Math.max(15, Math.ceil(seconds / 60)));
+    setDuration(mins);
+    toast.success(`Duration set to ${mins} min from the video. Save to keep it.`);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -168,7 +187,7 @@ function EditWebinar() {
         <ArrowLeft className="h-4 w-4" /> Back
       </Link>
       <PageHeader eyebrow="EDIT" title={title || "Edit webinar"} subtitle="Change the details, schedule or video. Registrants keep their links." />
-      {isAdmin && webinar.host_id !== user?.id && (
+      {editingAsAdmin && (
         <div className="mt-6 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-foreground">
           <span className="font-semibold">Admin access.</span> This is another host's webinar. Changes you save here go to their account.
         </div>
@@ -190,6 +209,24 @@ function EditWebinar() {
 
         <div className="space-y-5 rounded-2xl border border-border bg-card/70 p-6 shadow-card">
         <h2 className="text-base font-semibold">Schedule and video</h2>
+
+        <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-4">
+          <div>
+            <div className="font-medium">Video</div>
+            <div className="text-xs text-muted-foreground">
+              {(webinar as any).mux_playback_id
+                ? "Uploaded and ready. It's saved to the webinar straight away."
+                : "Upload the webinar video. It's saved to the webinar as soon as it finishes processing."}
+            </div>
+          </div>
+          <MuxVideoUpload
+            webinarId={id}
+            muxAssetId={(webinar as any).mux_asset_id ?? null}
+            muxPlaybackId={(webinar as any).mux_playback_id ?? null}
+            locked={videoLocked}
+            onReady={videoReady}
+          />
+        </div>
 
         <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 p-4">
           <div>

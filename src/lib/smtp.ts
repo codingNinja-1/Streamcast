@@ -38,45 +38,57 @@ export function getSmtpConfigFromEnv() {
   return { host, port: Number(port), user, password, from };
 }
 
+export type SmtpAccount = "main" | "nurture";
 export type SmtpConfig = { host: string; port: number; user: string; password: string; from: string; source: "dashboard" | "vercel" };
+type SmtpRow = { account: SmtpAccount; host: string; port: number; username: string; password: string; from_address: string | null };
 
 // Settings saved on the Admin page win over the environment variables. Cached
 // briefly so a batch of sends doesn't read the table once per email.
-let _cached: { at: number; config: SmtpConfig | null } | null = null;
+let _cached: { at: number; rows: SmtpRow[] } | null = null;
 const CACHE_MS = 30_000;
 
 export function clearSmtpConfigCache() {
   _cached = null;
 }
 
-export async function getSmtpConfig(): Promise<SmtpConfig | null> {
-  if (_cached && Date.now() - _cached.at < CACHE_MS) return _cached.config;
-  let config: SmtpConfig | null = null;
-  const { data, error } = await supabaseAdmin.from("smtp_settings" as any).select("host,port,username,password,from_address").maybeSingle();
-  if (!error && data) {
-    const row = data as unknown as { host: string; port: number; username: string; password: string; from_address: string };
-    config = { host: row.host, port: row.port, user: row.username, password: row.password, from: row.from_address, source: "dashboard" };
-  } else {
-    // No saved row, or the table isn't there yet (migration not applied).
-    const env = getSmtpConfigFromEnv();
-    config = env && { ...env, source: "vercel" };
-  }
-  _cached = { at: Date.now(), config };
-  return config;
+async function savedRows(): Promise<SmtpRow[]> {
+  if (_cached && Date.now() - _cached.at < CACHE_MS) return _cached.rows;
+  const { data, error } = await supabaseAdmin.from("smtp_settings" as any).select("account,host,port,username,password,from_address");
+  // An error means the table isn't there yet (migration not applied): use the env.
+  const rows = error ? [] : ((data ?? []) as unknown as SmtpRow[]);
+  _cached = { at: Date.now(), rows };
+  return rows;
 }
 
 // Follow-up (sales) emails go out from a person's own mailbox, kept apart from
-// hello@, which sends sign-up confirmations and webinar reminders. Falls back
-// to hello@ until SMTP_NURTURE_USER and SMTP_NURTURE_PASSWORD are set. The
-// mailbox can live on a different server from hello@ (SMTP_NURTURE_HOST/PORT).
-export function getNurtureSmtpConfig(fromName: string) {
-  const main = getSmtpConfigFromEnv();
+// hello@, which sends sign-up confirmations and webinar reminders. The
+// follow-up mailbox can live on a different server (SMTP_NURTURE_HOST/PORT);
+// without its own login, follow-ups go out through hello@.
+function nurtureFromEnv(main: ReturnType<typeof getSmtpConfigFromEnv>) {
   const user = process.env.SMTP_NURTURE_USER;
   const password = process.env.SMTP_NURTURE_PASSWORD;
-  if (!main || !user || !password) return main;
-  const host = process.env.SMTP_NURTURE_HOST || main.host;
-  const port = Number(process.env.SMTP_NURTURE_PORT || main.port);
-  return { ...main, host, port, user, password, from: `${fromName} <${user}>` };
+  if (!user || !password) return null;
+  const host = process.env.SMTP_NURTURE_HOST || main?.host;
+  const port = Number(process.env.SMTP_NURTURE_PORT || main?.port);
+  if (!host || !port) return null;
+  return { host, port, user, password, from: user };
+}
+
+// The mailbox's own login, or null. For "nurture", null means follow-ups fall
+// back to the main mailbox.
+export async function getSmtpConfig(account: SmtpAccount = "main"): Promise<SmtpConfig | null> {
+  const row = (await savedRows()).find((r) => r.account === account);
+  if (row) {
+    return { host: row.host, port: row.port, user: row.username, password: row.password, from: row.from_address || row.username, source: "dashboard" };
+  }
+  const env = account === "main" ? getSmtpConfigFromEnv() : nurtureFromEnv(getSmtpConfigFromEnv());
+  return env && { ...env, source: "vercel" };
+}
+
+export async function getNurtureSmtpConfig(fromName: string): Promise<SmtpConfig | null> {
+  const nurture = await getSmtpConfig("nurture");
+  if (nurture) return { ...nurture, from: `${fromName} <${nurture.user}>` };
+  return getSmtpConfig("main");
 }
 
 // Plain-text alternative for an HTML email. HTML-only messages are a common
@@ -105,8 +117,7 @@ export function htmlToText(html: string): string {
 // fromName overrides the display name in SMTP_FROM; the address stays the same.
 // `account: "nurture"` sends from the personal follow-up mailbox instead.
 export async function sendSmtpMail(opts: { to: string; subject: string; html: string; headers?: Record<string, string>; fromName?: string; account?: "nurture" }): Promise<{ ok: boolean; error?: string }> {
-  const hasNurtureMailbox = !!(process.env.SMTP_NURTURE_USER && process.env.SMTP_NURTURE_PASSWORD);
-  const config = (opts.account === "nurture" && hasNurtureMailbox ? getNurtureSmtpConfig(opts.fromName ?? "Convo") : null) ?? (await getSmtpConfig());
+  const config = opts.account === "nurture" ? await getNurtureSmtpConfig(opts.fromName ?? "Convo") : await getSmtpConfig();
   if (!config) {
     return { ok: false, error: "Email delivery not configured (missing SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASSWORD/SMTP_FROM)" };
   }

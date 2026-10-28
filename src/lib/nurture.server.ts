@@ -77,8 +77,9 @@ async function sendTemplate(t: NurtureTemplate, to: string, userId: string, vars
 }
 
 // The address follow-ups currently go out from, for the admin's test toast.
-export function nurtureFromAddress() {
-  return getNurtureSmtpConfig(NURTURE_SENDER.fromName)?.from.match(/<([^>]+)>/)?.[1] ?? null;
+export async function nurtureFromAddress() {
+  const from = (await getNurtureSmtpConfig(NURTURE_SENDER.fromName))?.from;
+  return from?.match(/<([^>]+)>/)?.[1] ?? from ?? null;
 }
 
 // Sends the sequence (or one step of it) to one address, an admin's, labelled

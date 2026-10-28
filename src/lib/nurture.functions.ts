@@ -40,5 +40,5 @@ export const sendNurtureTestEmails = createServerFn({ method: "POST" })
     const results = await sendNurtureTests({ to: email, userId, firstName, origin, step: data.step });
     const failed = results.filter((r) => !r.ok);
     if (failed.length) throw new Error(failed[0].error ?? "Some test emails failed to send.");
-    return { sent: results.length, to: email, from: nurtureFromAddress() };
+    return { sent: results.length, to: email, from: await nurtureFromAddress() };
   });

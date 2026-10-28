@@ -8,6 +8,19 @@ import { Input } from "@/components/ui/input";
 import { getSmtpSettings, resetSmtpSettings, revealSmtpPassword, saveSmtpSettings, sendSmtpTestEmail } from "@/lib/smtp-admin.functions";
 import { toast } from "sonner";
 
+type Account = "main" | "nurture";
+type Mailbox = {
+  source: "dashboard" | "vercel";
+  host: string | null;
+  port: string | null;
+  user: string | null;
+  from?: string | null;
+  passwordHint: string | null;
+  configured: boolean;
+  vercelConfigured: boolean;
+};
+type Draft = { host: string; port: string; user: string; password: string; from: string };
+
 async function accessToken() {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
@@ -22,50 +35,74 @@ function copy(value: string, label: string) {
   );
 }
 
-type Draft = { host: string; port: string; user: string; password: string; from: string };
-
-// Admin card for the SMTP login the server sends with. Passwords stay masked
-// until an admin clicks Show, which fetches them on demand. Edits are saved in
-// the database and take over from the SMTP_* variables in Vercel.
+// Admin card for the SMTP logins the server sends with: hello@ (confirmations
+// and reminders) and the follow-up mailbox. Passwords stay masked until an
+// admin clicks Show, which fetches them on demand. Edits are saved in the
+// database and take over from the SMTP_* variables in Vercel.
 export function SmtpSettings() {
-  const qc = useQueryClient();
   const fetchSettings = useServerFn(getSmtpSettings);
-  const save = useServerFn(saveSmtpSettings);
-  const reset = useServerFn(resetSmtpSettings);
-  const reveal = useServerFn(revealSmtpPassword);
-  const sendTest = useServerFn(sendSmtpTestEmail);
-  const [shown, setShown] = useState<Partial<Record<"main" | "nurture", string>>>({});
-  const [draft, setDraft] = useState<Draft | null>(null);
-
   const { data: s, isLoading, error } = useQuery({
     queryKey: ["admin-smtp-settings"],
     queryFn: async () => fetchSettings({ data: { accessToken: await accessToken() } }),
   });
+
+  return (
+    <div className="mb-6 rounded-2xl border border-border bg-card/70 p-5 shadow-card">
+      <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold"><KeyRound className="h-4 w-4" /> SMTP settings</h2>
+      <p className="mb-3 text-xs text-muted-foreground">
+        The logins Convo sends email with. Saving here takes over from the SMTP_ variables in Vercel, with no redeploy needed.
+      </p>
+      {isLoading ? (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      ) : error ? (
+        <p className="text-sm text-destructive">{(error as Error).message}</p>
+      ) : s && (
+        <div className="space-y-6">
+          <MailboxSection account="main" title="Main mailbox" hint="Confirmations, reminders and other emails from Convo." box={s.main} />
+          <MailboxSection
+            account="nurture"
+            title="Follow-up mailbox"
+            hint={s.nurture.configured ? "Follow-up emails to hosts come from this personal mailbox." : "Not set, so follow-up emails go out through the main mailbox."}
+            box={s.nurture}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MailboxSection({ account, title, hint, box }: { account: Account; title: string; hint: string; box: Mailbox }) {
+  const qc = useQueryClient();
+  const save = useServerFn(saveSmtpSettings);
+  const reset = useServerFn(resetSmtpSettings);
+  const reveal = useServerFn(revealSmtpPassword);
+  const sendTest = useServerFn(sendSmtpTestEmail);
+  const [shown, setShown] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const isMain = account === "main";
+
   const refresh = () => {
-    setShown({});
+    setShown(null);
     return qc.invalidateQueries({ queryKey: ["admin-smtp-settings"] });
   };
 
   const toggleReveal = useMutation({
-    mutationFn: async (account: "main" | "nurture") => {
-      if (shown[account]) return { account, password: undefined };
-      const { password } = await reveal({ data: { accessToken: await accessToken(), account } });
-      return { account, password };
-    },
-    onSuccess: ({ account, password }) => setShown((prev) => ({ ...prev, [account]: password })),
+    mutationFn: async () => (shown ? null : (await reveal({ data: { accessToken: await accessToken(), account } })).password),
+    onSuccess: (password) => setShown(password),
     onError: (e: Error) => toast.error(e.message),
   });
 
   const test = useMutation({
-    mutationFn: async () => sendTest({ data: { accessToken: await accessToken() } }),
+    mutationFn: async () => sendTest({ data: { accessToken: await accessToken(), account } }),
     onSuccess: (r) => (r.ok ? toast.success(`Test email sent to ${r.to}`) : toast.error(`Test failed: ${r.error}`, { duration: 15_000 })),
     onError: (e: Error) => toast.error(e.message),
   });
 
   const saveDraft = useMutation({
-    mutationFn: async (d: Draft) => save({ data: { accessToken: await accessToken(), ...d, port: Number(d.port), password: d.password || undefined } }),
+    mutationFn: async (d: Draft) =>
+      save({ data: { accessToken: await accessToken(), account, host: d.host, port: Number(d.port), user: d.user, password: d.password || undefined, from: isMain ? d.from : undefined } }),
     onSuccess: async () => {
-      toast.success("SMTP settings saved. Send a test email to check them.");
+      toast.success(`${title} saved. Send a test email to check it.`);
       setDraft(null);
       await refresh();
     },
@@ -73,16 +110,31 @@ export function SmtpSettings() {
   });
 
   const resetToVercel = useMutation({
-    mutationFn: async () => reset({ data: { accessToken: await accessToken() } }),
+    mutationFn: async () => reset({ data: { accessToken: await accessToken(), account } }),
     onSuccess: async () => {
-      toast.success("Using the SMTP settings from Vercel again.");
+      toast.success(`${title} is using the settings from Vercel again.`);
       await refresh();
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const confirmReset = () => {
+    const message = box.vercelConfigured
+      ? `Stop using these settings and go back to the ${title.toLowerCase()} settings in Vercel?`
+      : isMain
+        ? "Vercel has no complete SMTP settings, so email will stop sending. Remove these settings anyway?"
+        : "Vercel has no follow-up mailbox, so follow-ups will go out through the main mailbox. Remove these settings?";
+    if (confirm(message)) resetToVercel.mutate();
+  };
+
   const startEditing = () =>
-    setDraft({ host: s?.host ?? "", port: s?.port ?? "587", user: s?.user ?? "", password: "", from: s?.from ?? "" });
+    setDraft({
+      host: box.host ?? (isMain ? "" : "smtp.hostinger.com"),
+      port: box.port ?? (isMain ? "587" : "465"),
+      user: box.user ?? "",
+      password: "",
+      from: box.from ?? "",
+    });
 
   const row = (label: string, value: string | null, copyable = false) => (
     <div className="flex items-center justify-between gap-3 py-2.5">
@@ -98,107 +150,86 @@ export function SmtpSettings() {
     </div>
   );
 
-  const passwordRow = (label: string, account: "main" | "nurture", hint: string | null) => (
-    <div className="flex items-center justify-between gap-3 py-2.5">
-      <span className="shrink-0 text-xs font-medium text-muted-foreground">{label}</span>
-      <span className="flex min-w-0 items-center gap-2">
-        <code className="truncate text-sm">{shown[account] ?? hint ?? <span className="text-destructive">Not set</span>}</code>
-        {hint && (
-          <>
-            <button type="button" aria-label={shown[account] ? `Hide ${label}` : `Show ${label}`} onClick={() => toggleReveal.mutate(account)} disabled={toggleReveal.isPending} className="text-muted-foreground hover:text-foreground">
-              {shown[account] ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-            </button>
-            {shown[account] && (
-              <button type="button" aria-label={`Copy ${label}`} onClick={() => copy(shown[account]!, label)} className="text-muted-foreground hover:text-foreground">
-                <Copy className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </>
-        )}
-      </span>
-    </div>
-  );
-
   const field = (key: keyof Draft, label: string, props: React.ComponentProps<typeof Input> = {}) => (
     <div>
-      <label htmlFor={`smtp-${key}`} className="text-xs font-medium text-muted-foreground">{label}</label>
-      <Input id={`smtp-${key}`} value={draft![key]} onChange={(e) => setDraft({ ...draft!, [key]: e.target.value })} className="mt-1.5" autoComplete="off" spellCheck={false} {...props} />
+      <label htmlFor={`smtp-${account}-${key}`} className="text-xs font-medium text-muted-foreground">{label}</label>
+      <Input id={`smtp-${account}-${key}`} value={draft![key]} onChange={(e) => setDraft({ ...draft!, [key]: e.target.value })} className="mt-1.5" autoComplete="off" spellCheck={false} {...props} />
     </div>
   );
 
   return (
-    <div className="mb-6 rounded-2xl border border-border bg-card/70 p-5 shadow-card">
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2 text-lg font-semibold"><KeyRound className="h-4 w-4" /> SMTP settings</h2>
-        {!draft && s && (
+    <section>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold">{title}</h3>
+          <p className="text-xs text-muted-foreground">
+            {hint} {box.configured && (box.source === "dashboard" ? "Saved here." : "From Vercel.")}
+          </p>
+        </div>
+        {!draft && (
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={startEditing}><Pencil className="mr-1 h-3.5 w-3.5" /> Edit</Button>
-            <Button variant="outline" size="sm" onClick={() => test.mutate()} disabled={test.isPending || !s.configured}>
-              <Send className="mr-1 h-3.5 w-3.5" /> {test.isPending ? "Sending…" : "Send test email"}
-            </Button>
+            <Button variant="outline" size="sm" onClick={startEditing}><Pencil className="mr-1 h-3.5 w-3.5" /> {box.configured || isMain ? "Edit" : "Add mailbox"}</Button>
+            {box.configured && (
+              <Button variant="outline" size="sm" onClick={() => test.mutate()} disabled={test.isPending}>
+                <Send className="mr-1 h-3.5 w-3.5" /> {test.isPending ? "Sending…" : "Send test email"}
+              </Button>
+            )}
           </div>
         )}
       </div>
-      <p className="mb-3 text-xs text-muted-foreground">
-        The login Convo sends email with.{" "}
-        {s?.source === "dashboard"
-          ? "These were saved here and take over from the SMTP_ variables in Vercel."
-          : "These come from the SMTP_ variables in Vercel. Saving here takes over from them, with no redeploy needed."}
-      </p>
 
-      {isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      ) : error ? (
-        <p className="text-sm text-destructive">{(error as Error).message}</p>
-      ) : draft ? (
-        <form
-          onSubmit={(e) => { e.preventDefault(); saveDraft.mutate(draft); }}
-          className="space-y-3"
-        >
+      {draft ? (
+        <form onSubmit={(e) => { e.preventDefault(); saveDraft.mutate(draft); }} className="mt-3 space-y-3">
           <div className="grid gap-3 sm:grid-cols-[1fr_120px]">
-            {field("host", "Server", { placeholder: "email-smtp.eu-north-1.amazonaws.com", required: true })}
-            {field("port", "Port", { inputMode: "numeric", placeholder: "587", required: true })}
+            {field("host", "Server", { placeholder: isMain ? "email-smtp.eu-north-1.amazonaws.com" : "smtp.hostinger.com", required: true })}
+            {field("port", "Port", { inputMode: "numeric", placeholder: isMain ? "587" : "465", required: true })}
           </div>
-          {field("user", "Username", { placeholder: "AKIA… or hello@everconvo.com", required: true })}
-          {field("password", "Password", { type: "password", placeholder: s?.passwordHint ? "Leave blank to keep the current password" : "SMTP password", autoComplete: "new-password" })}
-          {field("from", "Sends as", { placeholder: "Convo <hello@everconvo.com>", required: true })}
+          {field("user", isMain ? "Username" : "Email address (username)", { placeholder: isMain ? "AKIA… or hello@everconvo.com" : "timilehin@everconvo.com", required: true })}
+          {field("password", "Password", { type: "password", placeholder: box.passwordHint ? "Leave blank to keep the current password" : "Mailbox password", autoComplete: "new-password" })}
+          {isMain && field("from", "Sends as", { placeholder: "Convo <hello@everconvo.com>", required: true })}
           <div className="flex flex-wrap gap-2 pt-1">
-            <Button type="submit" size="sm" disabled={saveDraft.isPending}>{saveDraft.isPending ? "Saving…" : "Save settings"}</Button>
+            <Button type="submit" size="sm" disabled={saveDraft.isPending}>{saveDraft.isPending ? "Saving…" : "Save"}</Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => setDraft(null)} disabled={saveDraft.isPending}>Cancel</Button>
           </div>
         </form>
-      ) : s && (
+      ) : (box.configured || isMain) && (
         <>
-          <div className="divide-y divide-border">
-            {row("Server", s.host, true)}
-            {row("Port", s.port)}
-            {row("Username", s.user, true)}
-            {passwordRow("Password", "main", s.passwordHint)}
-            {row("Sends as", s.from)}
+          <div className="mt-1 divide-y divide-border">
+            {row("Server", box.host, true)}
+            {row("Port", box.port)}
+            {row(isMain ? "Username" : "Email address", box.user, true)}
+            <div className="flex items-center justify-between gap-3 py-2.5">
+              <span className="shrink-0 text-xs font-medium text-muted-foreground">Password</span>
+              <span className="flex min-w-0 items-center gap-2">
+                <code className="truncate text-sm">{shown ?? box.passwordHint ?? <span className="text-destructive">Not set</span>}</code>
+                {box.passwordHint && (
+                  <>
+                    <button type="button" aria-label={shown ? "Hide password" : "Show password"} onClick={() => toggleReveal.mutate()} disabled={toggleReveal.isPending} className="text-muted-foreground hover:text-foreground">
+                      {shown ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    </button>
+                    {shown && (
+                      <button type="button" aria-label="Copy password" onClick={() => copy(shown, "Password")} className="text-muted-foreground hover:text-foreground">
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </>
+                )}
+              </span>
+            </div>
+            {isMain && row("Sends as", box.from ?? null)}
           </div>
-          {s.source === "dashboard" && (
+          {box.source === "dashboard" && (
             <button
               type="button"
-              onClick={() => { if (confirm(s.vercelConfigured ? "Stop using these settings and go back to the ones in Vercel?" : "Vercel has no complete SMTP settings, so email will stop sending. Remove these settings anyway?")) resetToVercel.mutate(); }}
+              onClick={confirmReset}
               disabled={resetToVercel.isPending}
-              className="mt-3 text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+              className="mt-2 text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
             >
               Use Vercel's settings instead
             </button>
           )}
-          {(s.nurtureUser || s.nurturePasswordHint) && (
-            <>
-              <h3 className="mt-4 text-sm font-semibold">Follow-up mailbox</h3>
-              <p className="text-xs text-muted-foreground">Set in Vercel (SMTP_NURTURE_ variables).</p>
-              <div className="divide-y divide-border">
-                {row("Server", s.nurtureHost ?? s.host, true)}
-                {row("Username", s.nurtureUser, true)}
-                {passwordRow("Password", "nurture", s.nurturePasswordHint)}
-              </div>
-            </>
-          )}
         </>
       )}
-    </div>
+    </section>
   );
 }

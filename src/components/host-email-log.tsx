@@ -89,6 +89,7 @@ export function HostEmailLog() {
       <h2 className="flex items-center gap-2 text-lg font-semibold"><Send className="h-4 w-4" /> Emails to hosts</h2>
       <p className="mb-3 text-xs text-muted-foreground">
         New registration alerts, follow-ups, Pro billing, viewer boost and admin emails. Emails to registrants are in the cards above.
+        Emails marked "from history" went out before this log existed; failures from that time weren't kept.
       </p>
 
       {missingTable ? (
@@ -156,7 +157,10 @@ export function HostEmailLog() {
                         <td className="max-w-[280px] truncate p-3 text-muted-foreground" title={r.subject ?? undefined}>{r.subject ?? "—"}</td>
                         <td className="max-w-[280px] p-3">
                           {r.ok ? (
-                            <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-500" title={r.mailbox ?? undefined}>Sent</span>
+                            <span className="whitespace-nowrap">
+                              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-500" title={r.mailbox === "history" ? undefined : r.mailbox ?? undefined}>Sent</span>
+                              {r.mailbox === "history" && <span className="ml-1.5 text-xs text-muted-foreground" title="Rebuilt from Convo's records of emails that went out before this log existed">from history</span>}
+                            </span>
                           ) : (
                             <div className="truncate text-xs text-destructive" title={r.error ?? undefined}>
                               <span className="mr-1.5 rounded-full bg-destructive/15 px-2.5 py-0.5 font-semibold">Failed</span>{r.error}

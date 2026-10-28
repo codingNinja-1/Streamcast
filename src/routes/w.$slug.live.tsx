@@ -72,7 +72,7 @@ function AttendeeLive() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("webinars")
-        .select("id,title,slug,status,youtube_url,mux_playback_id,live_started_at,is_automated,host_id,pay_button_url,pay_button_label,pay_button_enabled,pay_button_auto_minutes,simulated_viewers")
+        .select("id,title,slug,status,scheduled_at,youtube_url,mux_playback_id,live_started_at,is_automated,host_id,pay_button_url,pay_button_label,pay_button_enabled,pay_button_auto_minutes,simulated_viewers")
         .eq("slug", slug)
         .maybeSingle();
       if (error) throw error;
@@ -502,11 +502,18 @@ function AttendeeLive() {
               )}
             </>
           )}
+          {/* One-off webinar with a recorded video: it plays only while the
+              webinar is live. A start time left over from an earlier session
+              must never start it early. */}
           {!isLoading && !error && !webinar?.is_automated && isSimulated && webinar && (
-            isMux ? (
-              <MuxStage playbackId={(webinar as any).mux_playback_id} title={webinar.title} startedAt={webinar.live_started_at} onVideoTime={(t) => setPlayerTime(Math.floor(t))} />
+            (webinar as any).status === "live" ? (
+              isMux ? (
+                <MuxStage playbackId={(webinar as any).mux_playback_id} title={webinar.title} startedAt={webinar.live_started_at} onVideoTime={(t) => setPlayerTime(Math.floor(t))} />
+              ) : (
+                <YouTubeStage url={webinar.youtube_url!} title={webinar.title} startedAt={webinar.live_started_at} onVideoTime={(t) => setPlayerTime(Math.floor(t))} />
+              )
             ) : (
-              <YouTubeStage url={webinar.youtube_url!} title={webinar.title} startedAt={webinar.live_started_at} onVideoTime={(t) => setPlayerTime(Math.floor(t))} />
+              <OneOffWaiting status={(webinar as any).status} scheduledAt={(webinar as any).scheduled_at ?? null} />
             )
           )}
           {!isLoading && !error && !webinar?.is_automated && !isSimulated && data && (
@@ -608,6 +615,48 @@ function HandoutsWidget({ webinarId, positionSeconds }: { webinarId: string; pos
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// Shown in place of a one-off webinar's video until the host goes live. The
+// room refetches the webinar every 15s, so the video appears on its own.
+function OneOffWaiting({ status, scheduledAt }: { status: string; scheduledAt: string | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const iv = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(iv);
+  }, []);
+
+  if (status === "ended") {
+    return <div className="grid h-full place-items-center text-muted-foreground">Session ended — thank you for watching!</div>;
+  }
+
+  const ms = scheduledAt ? new Date(scheduledAt).getTime() - now : 0;
+  const days = Math.floor(ms / 86_400_000);
+  const h = Math.floor((ms % 86_400_000) / 3_600_000);
+  const m = Math.floor((ms % 3_600_000) / 60_000);
+  const sec = Math.floor((ms % 60_000) / 1000);
+  const clock = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+
+  return (
+    <div className="absolute inset-0 z-30 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+      <div className="mx-4 w-full max-w-sm rounded-2xl border border-border bg-card p-8 text-center shadow-2xl">
+        {ms > 0 ? (
+          <>
+            <div className="text-xs font-medium uppercase tracking-widest text-muted-foreground">Session starts in</div>
+            <div className={`mt-4 whitespace-nowrap font-mono font-bold tracking-tight text-primary ${days > 0 ? "text-2xl sm:text-4xl" : "text-3xl sm:text-5xl"}`}>
+              {days > 0 && <span>{days}d </span>}{clock}
+            </div>
+            <div className="mt-3 text-sm text-muted-foreground">
+              {new Date(scheduledAt!).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+            </div>
+          </>
+        ) : (
+          <div className="text-base font-semibold">Starting soon</div>
+        )}
+        <p className="mt-5 text-xs text-muted-foreground">Keep this page open. The session appears here as soon as it starts.</p>
+      </div>
     </div>
   );
 }

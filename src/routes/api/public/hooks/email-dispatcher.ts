@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { sendSmtpMail } from "@/lib/smtp";
+import { sendSmtpMail, type SendResult } from "@/lib/smtp";
 import { DEFAULT_TEMPLATES, renderTemplateEmail, type EmailTemplate } from "@/lib/email-template";
 import { MAX_EMAIL_ATTEMPTS } from "@/lib/email-status";
 
@@ -49,7 +49,7 @@ function resolveTemplate(templates: Record<string, EmailTemplate>, hostId: strin
   );
 }
 
-async function sendOne(job: EmailJob, origin: string, templates: Record<string, EmailTemplate>): Promise<{ ok: boolean; error?: string }> {
+async function sendOne(job: EmailJob, origin: string, templates: Record<string, EmailTemplate>): Promise<SendResult> {
   if (!job.to_email) return { ok: false, error: "no recipient" };
 
   const supabase = supabaseAdmin;
@@ -150,6 +150,8 @@ export async function runEmailDispatcher(origin: string) {
     list.map(async (j) => {
       const r = await sendOne(j, origin, templates);
       await supabase.rpc("mark_email_job", { _id: j.id, _ok: r.ok, _error: r.error ?? undefined });
+      // Lets SES delivery and bounce reports find this email (ses-events hook).
+      if (r.messageId) await supabase.from("email_jobs").update({ provider_message_id: r.messageId } as any).eq("id", j.id);
       return { id: j.id, ok: r.ok, error: r.error };
     }),
   );

@@ -60,7 +60,7 @@ export const sendCustomEmail = createServerFn({ method: "POST" })
       const result = await sendSmtpMail({ to: reg.email, subject, html, log: false }); // recorded in email_jobs below
       results.push({ registrationId: reg.id, ok: result.ok, error: result.error });
 
-      await supabaseAdmin.from("email_jobs").insert({
+      const { data: job } = await supabaseAdmin.from("email_jobs").insert({
         kind: "custom",
         to_email: reg.email,
         to_name: reg.name,
@@ -72,7 +72,9 @@ export const sendCustomEmail = createServerFn({ method: "POST" })
         attempts: 1,
         preview_subject: subject,
         preview_html: html,
-      });
+      }).select("id").single();
+      // Lets SES delivery and bounce reports find this email (ses-events hook).
+      if (job && result.messageId) await supabaseAdmin.from("email_jobs").update({ provider_message_id: result.messageId } as any).eq("id", job.id);
     }
 
     return {

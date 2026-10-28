@@ -34,6 +34,7 @@ import { Route as AppDashboardWebinarsIdRouteImport } from './routes/_app.dashbo
 import { Route as ApiPublicHooksEmailDispatcherRouteImport } from './routes/api/public/hooks/email-dispatcher'
 import { Route as ApiPublicHooksPaystackRouteImport } from './routes/api/public/hooks/paystack'
 import { Route as ApiPublicHooksSchedulerRouteImport } from './routes/api/public/hooks/scheduler'
+import { Route as ApiPublicHooksSesEventsRouteImport } from './routes/api/public/hooks/ses-events'
 import { Route as ApiPublicHooksTickRouteImport } from './routes/api/public/hooks/tick'
 import { Route as AppDashboardWebinarsIdEditRouteImport } from './routes/_app.dashboard.webinars.$id.edit'
 import { Route as AppDashboardWebinarsIdLiveRouteImport } from './routes/_app.dashboard.webinars.$id.live'
@@ -163,6 +164,11 @@ const ApiPublicHooksSchedulerRoute = ApiPublicHooksSchedulerRouteImport.update({
   path: '/api/public/hooks/scheduler',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicHooksSesEventsRoute = ApiPublicHooksSesEventsRouteImport.update({
+  id: '/api/public/hooks/ses-events',
+  path: '/api/public/hooks/ses-events',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicHooksTickRoute = ApiPublicHooksTickRouteImport.update({
   id: '/api/public/hooks/tick',
   path: '/api/public/hooks/tick',
@@ -205,6 +211,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/email-dispatcher': typeof ApiPublicHooksEmailDispatcherRoute
   '/api/public/hooks/paystack': typeof ApiPublicHooksPaystackRoute
   '/api/public/hooks/scheduler': typeof ApiPublicHooksSchedulerRoute
+  '/api/public/hooks/ses-events': typeof ApiPublicHooksSesEventsRoute
   '/api/public/hooks/tick': typeof ApiPublicHooksTickRoute
   '/dashboard/blog/': typeof AppDashboardBlogIndexRoute
   '/dashboard/webinars/$id/edit': typeof AppDashboardWebinarsIdEditRoute
@@ -234,6 +241,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/email-dispatcher': typeof ApiPublicHooksEmailDispatcherRoute
   '/api/public/hooks/paystack': typeof ApiPublicHooksPaystackRoute
   '/api/public/hooks/scheduler': typeof ApiPublicHooksSchedulerRoute
+  '/api/public/hooks/ses-events': typeof ApiPublicHooksSesEventsRoute
   '/api/public/hooks/tick': typeof ApiPublicHooksTickRoute
   '/dashboard/blog': typeof AppDashboardBlogIndexRoute
   '/dashboard/webinars/$id/edit': typeof AppDashboardWebinarsIdEditRoute
@@ -265,6 +273,7 @@ export interface FileRoutesById {
   '/api/public/hooks/email-dispatcher': typeof ApiPublicHooksEmailDispatcherRoute
   '/api/public/hooks/paystack': typeof ApiPublicHooksPaystackRoute
   '/api/public/hooks/scheduler': typeof ApiPublicHooksSchedulerRoute
+  '/api/public/hooks/ses-events': typeof ApiPublicHooksSesEventsRoute
   '/api/public/hooks/tick': typeof ApiPublicHooksTickRoute
   '/_app/dashboard/blog/': typeof AppDashboardBlogIndexRoute
   '/_app/dashboard/webinars/$id/edit': typeof AppDashboardWebinarsIdEditRoute
@@ -296,6 +305,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/email-dispatcher'
     | '/api/public/hooks/paystack'
     | '/api/public/hooks/scheduler'
+    | '/api/public/hooks/ses-events'
     | '/api/public/hooks/tick'
     | '/dashboard/blog/'
     | '/dashboard/webinars/$id/edit'
@@ -325,6 +335,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/email-dispatcher'
     | '/api/public/hooks/paystack'
     | '/api/public/hooks/scheduler'
+    | '/api/public/hooks/ses-events'
     | '/api/public/hooks/tick'
     | '/dashboard/blog'
     | '/dashboard/webinars/$id/edit'
@@ -355,6 +366,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/email-dispatcher'
     | '/api/public/hooks/paystack'
     | '/api/public/hooks/scheduler'
+    | '/api/public/hooks/ses-events'
     | '/api/public/hooks/tick'
     | '/_app/dashboard/blog/'
     | '/_app/dashboard/webinars/$id/edit'
@@ -375,6 +387,7 @@ export interface RootRouteChildren {
   ApiPublicHooksEmailDispatcherRoute: typeof ApiPublicHooksEmailDispatcherRoute
   ApiPublicHooksPaystackRoute: typeof ApiPublicHooksPaystackRoute
   ApiPublicHooksSchedulerRoute: typeof ApiPublicHooksSchedulerRoute
+  ApiPublicHooksSesEventsRoute: typeof ApiPublicHooksSesEventsRoute
   ApiPublicHooksTickRoute: typeof ApiPublicHooksTickRoute
 }
 
@@ -555,6 +568,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksSchedulerRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/ses-events': {
+      id: '/api/public/hooks/ses-events'
+      path: '/api/public/hooks/ses-events'
+      fullPath: '/api/public/hooks/ses-events'
+      preLoaderRoute: typeof ApiPublicHooksSesEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/tick': {
       id: '/api/public/hooks/tick'
       path: '/api/public/hooks/tick'
@@ -649,6 +669,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicHooksEmailDispatcherRoute: ApiPublicHooksEmailDispatcherRoute,
   ApiPublicHooksPaystackRoute: ApiPublicHooksPaystackRoute,
   ApiPublicHooksSchedulerRoute: ApiPublicHooksSchedulerRoute,
+  ApiPublicHooksSesEventsRoute: ApiPublicHooksSesEventsRoute,
   ApiPublicHooksTickRoute: ApiPublicHooksTickRoute,
 }
 export const routeTree = rootRouteImport

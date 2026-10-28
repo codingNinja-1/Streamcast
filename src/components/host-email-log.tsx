@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Search, Send } from "lucide-react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { ChevronLeft, ChevronRight, RotateCw, Search, Send } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DeliveryBadge } from "@/components/delivery-badge";
+import { retryFailedMail } from "@/lib/mail-log-retry.functions";
 
 const PAGE_SIZE = 50;
 
@@ -11,7 +15,14 @@ const PAGE_SIZE = 50;
 // done before sending it, so success can't be confirmed.
 type Status = "all" | "failed" | "sent" | "attempted";
 const STATUSES: Status[] = ["all", "failed", "sent", "attempted"];
-type Row = { id: string; created_at: string; category: string; to_email: string; user_id: string | null; subject: string | null; ok: boolean; error: string | null; mailbox: string | null };
+type Row = {
+  id: string; created_at: string; category: string; to_email: string; user_id: string | null; subject: string | null;
+  ok: boolean; error: string | null; mailbox: string | null;
+  delivery_status?: string | null; delivery_detail?: string | null; retried_at?: string | null;
+};
+const BASE_COLS = "id,created_at,category,to_email,user_id,subject,ok,error,mailbox";
+// Added by the delivery-tracking migration; the log still loads without them.
+const NEW_COLS = ",delivery_status,delivery_detail,retried_at";
 
 const CATEGORIES: Record<string, string> = {
   registration_alert: "New registration alert",
@@ -33,16 +44,20 @@ export function HostEmailLog() {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const qc = useQueryClient();
+  const retry = useServerFn(retryFailedMail);
 
   useEffect(() => {
     const t = setTimeout(() => setQuery(search.trim()), 300);
     return () => clearTimeout(t);
   }, [search]);
-  useEffect(() => setPage(0), [status, category, query]);
+  useEffect(() => { setPage(0); setSelected(new Set()); }, [status, category, query]);
 
-  function filtered(select: string, s: Status, count?: boolean) {
+  // Failed means failed and not retried yet: a retry is logged as its own row.
+  function filtered(select: string, s: Status, count?: boolean, hideRetried = true) {
     let q = supabase.from("mail_log" as any).select(select, count ? { count: "exact", head: true } : undefined);
-    if (s === "failed") q = q.eq("ok", false);
+    if (s === "failed") q = hideRetried ? q.eq("ok", false).is("retried_at", null) : q.eq("ok", false);
     if (s === "sent") q = q.eq("ok", true).neq("mailbox", "history");
     if (s === "attempted") q = q.eq("ok", true).eq("mailbox", "history");
     if (category) q = q.eq("category", category);
@@ -54,8 +69,10 @@ export function HostEmailLog() {
     queryKey: ["host-mail-log-counts", category, query],
     refetchInterval: 20_000,
     queryFn: async () => {
-      const [all, failed, sent, attempted] = await Promise.all(STATUSES.map((s) => filtered("id", s, true)));
+      const [all, failedNew, sent, attempted] = await Promise.all(STATUSES.map((s) => filtered("id", s, true)));
       if (all.error) throw all.error;
+      // Count-only requests don't report a missing column, just no count.
+      const failed = failedNew.count == null ? await filtered("id", "failed", true, false) : failedNew;
       return { all: all.count ?? 0, failed: failed.count ?? 0, sent: sent.count ?? 0, attempted: attempted.count ?? 0 };
     },
   });
@@ -65,9 +82,12 @@ export function HostEmailLog() {
     placeholderData: keepPreviousData,
     refetchInterval: 20_000,
     queryFn: async () => {
-      const { data, error } = await filtered("id,created_at,category,to_email,user_id,subject,ok,error,mailbox", status)
-        .order("created_at", { ascending: false })
-        .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
+      const load = (cols: string, hideRetried: boolean) =>
+        filtered(cols, status, false, hideRetried)
+          .order("created_at", { ascending: false })
+          .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
+      let { data, error } = await load(BASE_COLS + NEW_COLS, true);
+      if (error && /delivery_status|delivery_detail|retried_at/.test(error.message)) ({ data, error } = await load(BASE_COLS, false));
       if (error) throw error;
       return (data ?? []) as unknown as Row[];
     },
@@ -84,6 +104,28 @@ export function HostEmailLog() {
   // A count-only request on a missing table comes back empty rather than as an
   // error, so the row query is the one that reveals it.
   const missingTable = [countError, rowsError].some((e) => !!e && /mail_log/.test((e as Error).message));
+
+  const retryable = (rows ?? []).filter((r) => !r.ok && !r.retried_at).map((r) => r.id);
+  const selectedIds = retryable.filter((id) => selected.has(id));
+  const allSelected = retryable.length > 0 && selectedIds.length === retryable.length;
+  const toggle = (id: string) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const retrySelected = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const { data: sess } = await supabase.auth.getSession();
+      return retry({ data: { accessToken: sess.session?.access_token ?? "", ids } });
+    },
+    onSuccess: ({ sent, failed, skipped }) => {
+      const parts = [`${sent} sent`, failed ? `${failed} failed again` : "", skipped ? `${skipped} skipped (their content wasn't kept)` : ""].filter(Boolean);
+      (failed && !sent ? toast.error : toast.success)(`Retried: ${parts.join(", ")}.`, { duration: 10_000 });
+      setSelected(new Set());
+      qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("host-mail-log") });
+    },
+    onError: (e: Error) => toast.error(e.message, { duration: 10_000 }),
+  });
   const total = counts?.[status] ?? 0;
   const from = total ? page * PAGE_SIZE + 1 : 0;
   const to = Math.min(total, (page + 1) * PAGE_SIZE);
@@ -126,6 +168,11 @@ export function HostEmailLog() {
               <option value="">All types</option>
               {Object.entries(CATEGORIES).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
             </select>
+            {status === "failed" && selectedIds.length > 0 && (
+              <Button size="sm" onClick={() => retrySelected.mutate(selectedIds)} disabled={retrySelected.isPending}>
+                <RotateCw className="mr-1 h-3.5 w-3.5" /> {retrySelected.isPending ? "Retrying…" : `Retry ${selectedIds.length} selected`}
+              </Button>
+            )}
             <div className="relative min-w-[200px] flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
               <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by recipient email" aria-label="Search by recipient email" className="pl-9" />
@@ -142,6 +189,17 @@ export function HostEmailLog() {
                 <table className="w-full min-w-[860px] text-sm">
                   <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
                     <tr>
+                      {status === "failed" && (
+                        <th className="w-10 p-3">
+                          <input
+                            type="checkbox"
+                            aria-label="Select all failed emails on this page"
+                            checked={allSelected}
+                            onChange={() => setSelected(allSelected ? new Set() : new Set(retryable))}
+                            className="h-4 w-4 accent-primary"
+                          />
+                        </th>
+                      )}
                       <th className="p-3">When</th>
                       <th className="p-3">Type</th>
                       <th className="p-3">To</th>
@@ -151,7 +209,19 @@ export function HostEmailLog() {
                   </thead>
                   <tbody>
                     {rows.map((r) => (
-                      <tr key={r.id} className="border-b border-border/60 last:border-0">
+                      <tr key={r.id} className={`border-b border-border/60 last:border-0 ${selected.has(r.id) ? "bg-primary/5" : ""}`}>
+                        {status === "failed" && (
+                          <td className="p-3">
+                            <input
+                              type="checkbox"
+                              aria-label={`Select email to ${r.to_email}`}
+                              checked={selected.has(r.id)}
+                              disabled={!!r.retried_at}
+                              onChange={() => toggle(r.id)}
+                              className="h-4 w-4 accent-primary"
+                            />
+                          </td>
+                        )}
                         <td className="whitespace-nowrap p-3 text-muted-foreground">{new Date(r.created_at).toLocaleString()}</td>
                         <td className="whitespace-nowrap p-3">{CATEGORIES[r.category] ?? r.category}</td>
                         <td className="max-w-[240px] p-3">
@@ -168,10 +238,10 @@ export function HostEmailLog() {
                               Attempted
                             </span>
                           ) : r.ok ? (
-                            <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-500" title={r.mailbox ?? undefined}>Sent</span>
+                            <DeliveryBadge status={r.delivery_status} detail={r.delivery_detail} />
                           ) : (
                             <div className="truncate text-xs text-destructive" title={r.error ?? undefined}>
-                              <span className="mr-1.5 rounded-full bg-destructive/15 px-2.5 py-0.5 font-semibold">Failed</span>{r.error}
+                              <span className="mr-1.5 rounded-full bg-destructive/15 px-2.5 py-0.5 font-semibold">{r.retried_at ? "Retried" : "Failed"}</span>{r.error}
                             </div>
                           )}
                         </td>

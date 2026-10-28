@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { MAX_EMAIL_ATTEMPTS } from "@/lib/email-status";
+import { DELIVERY_COLS, DeliveryBadge, missingDeliveryColumns } from "@/components/delivery-badge";
 
 const PAGE_SIZE = 50;
 const COLS = "id,kind,to_email,to_name,send_at,sent_at,attempts,error,preview_subject,webinar_id";
@@ -24,6 +25,8 @@ type Row = {
   error: string | null;
   preview_subject: string | null;
   webinar_id: string | null;
+  delivery_status?: string | null;
+  delivery_detail?: string | null;
 };
 
 const SECTIONS: { key: Section; label: string; hint: string }[] = [
@@ -113,9 +116,12 @@ export function EmailLogSections() {
     queryFn: async () => {
       const newestFirst = section === "sent" || section === "failed";
       const orderBy = section === "sent" ? "sent_at" : "send_at";
-      const { data, error } = await inSection(scoped(COLS), section)
-        .order(orderBy, { ascending: !newestFirst })
-        .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
+      const load = (cols: string) =>
+        inSection(scoped(cols), section)
+          .order(orderBy, { ascending: !newestFirst })
+          .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
+      let { data, error } = await load(COLS + DELIVERY_COLS);
+      if (missingDeliveryColumns(error?.message)) ({ data, error } = await load(COLS));
       if (error) throw error;
       return (data ?? []) as unknown as Row[];
     },
@@ -199,6 +205,7 @@ export function EmailLogSections() {
                   {isAdmin && <th className="p-3">Host</th>}
                   <th className="p-3">{timeLabel}</th>
                   <th className="p-3">{section === "failed" || section === "retrying" ? "Error" : "Subject"}</th>
+                  {section === "sent" && <th className="p-3">Delivery</th>}
                   <th className="p-3"></th>
                 </tr>
               </thead>
@@ -217,6 +224,7 @@ export function EmailLogSections() {
                         {(showError ? j.error : j.preview_subject) ?? <span className="text-muted-foreground">—</span>}
                         {section === "retrying" && <span className="ml-1 text-xs text-muted-foreground">(try {j.attempts} of {MAX_EMAIL_ATTEMPTS})</span>}
                       </td>
+                      {section === "sent" && <td className="p-3"><DeliveryBadge status={j.delivery_status} detail={j.delivery_detail} /></td>}
                       <td className="p-3 text-right">
                         {section !== "scheduled" && <Button size="sm" variant="ghost" onClick={() => openPreview(j.id)}>Preview</Button>}
                       </td>

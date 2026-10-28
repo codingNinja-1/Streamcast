@@ -11,7 +11,7 @@ import { renderTemplateEmail } from "@/lib/email-template";
 // they're marked sent and stay in the in-app bell.
 const MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
-type Row = { id: string; user_id: string; body: string | null; created_at: string; metadata: { webinar_id?: string } | null };
+export type Row = { id: string; user_id: string; body: string | null; created_at: string; metadata: { webinar_id?: string } | null };
 
 export async function runRegistrationEmails(origin: string) {
   const { data } = await supabaseAdmin
@@ -51,7 +51,8 @@ async function markSent(ids: string[]) {
     .in("id", ids);
 }
 
-async function emailHost(hostId: string, list: Row[], origin: string) {
+// Exported for retrying a failed alert from the Admin page (mail-log-retry).
+export async function emailHost(hostId: string, list: Row[], origin: string) {
   const { data } = await supabaseAdmin.auth.admin.getUserById(hostId);
   const email = data.user?.email;
   if (!email) return false;

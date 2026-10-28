@@ -126,9 +126,11 @@ export type MailCategory =
 
 // Records one send in mail_log for the Admin page. Best-effort: a missing table
 // (migration not applied) or a write error never affects the email itself.
-async function logMail(entry: { category: MailCategory; to: string; subject: string; ok: boolean; error?: string; userId?: string | null; mailbox: string }) {
+type ResendPayload = { html: string; account?: "nurture"; fromName?: string; headers?: Record<string, string> };
+
+async function logMail(entry: { category: MailCategory; to: string; subject: string; ok: boolean; error?: string; userId?: string | null; mailbox: string; messageId?: string; resend?: ResendPayload }) {
   try {
-    await supabaseAdmin.from("mail_log" as any).insert({
+    const row = {
       category: entry.category,
       to_email: entry.to,
       subject: entry.subject.slice(0, 300),
@@ -136,7 +138,15 @@ async function logMail(entry: { category: MailCategory; to: string; subject: str
       error: entry.error?.slice(0, 500) ?? null,
       user_id: entry.userId ?? null,
       mailbox: entry.mailbox,
+    };
+    // A failed email keeps its content so an admin can retry it.
+    const { error } = await supabaseAdmin.from("mail_log" as any).insert({
+      ...row,
+      provider_message_id: entry.messageId ?? null,
+      resend: entry.ok ? null : entry.resend ?? null,
     });
+    // Before the delivery-tracking migration these columns don't exist yet.
+    if (error && /provider_message_id|resend/.test(error.message)) await supabaseAdmin.from("mail_log" as any).insert(row);
   } catch (e) {
     console.warn("[mail_log]", e);
   }
@@ -154,7 +164,7 @@ export async function sendSmtpMail(opts: {
   fromName?: string;
   account?: "nurture";
   log?: { category: MailCategory; userId?: string | null } | false;
-}): Promise<{ ok: boolean; error?: string }> {
+}): Promise<SendResult> {
   const config = opts.account === "nurture" ? await getNurtureSmtpConfig(opts.fromName ?? "Convo") : await getSmtpConfig();
   const result = await deliver(config, opts);
   if (opts.log !== false) {
@@ -165,20 +175,26 @@ export async function sendSmtpMail(opts: {
       subject: opts.subject,
       ok: result.ok,
       error: result.error,
+      messageId: result.messageId,
+      resend: { html: opts.html, account: opts.account, fromName: opts.fromName, headers: opts.headers },
       mailbox: config ? `${config.user.includes("@") ? config.user : config.from} via ${config.host}` : "not configured",
     });
   }
   return result;
 }
 
-async function deliver(config: SmtpConfig | null, opts: { to: string; subject: string; html: string; headers?: Record<string, string>; fromName?: string }): Promise<{ ok: boolean; error?: string }> {
+// messageId is the mail server's ID for the email when it gives one: Amazon SES
+// answers "250 Ok <id>", and its delivery and bounce reports carry that ID.
+export type SendResult = { ok: boolean; error?: string; messageId?: string };
+
+async function deliver(config: SmtpConfig | null, opts: { to: string; subject: string; html: string; headers?: Record<string, string>; fromName?: string }): Promise<SendResult> {
   if (!config) {
     return { ok: false, error: "Email delivery not configured (missing SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASSWORD/SMTP_FROM)" };
   }
   const fromAddress = config.from.match(/<([^>]+)>/)?.[1] ?? config.from;
   try {
     const transporter = getSmtpTransporter(config);
-    await transporter.sendMail({
+    const info = await transporter.sendMail({
       from: opts.fromName ? { name: opts.fromName, address: fromAddress } : config.from,
       // Mailbox logins (Hostinger) are addresses people can reply to; API-style
       // logins (Amazon SES's AKIA… keys) aren't, so replies go to the sender.
@@ -189,7 +205,8 @@ async function deliver(config: SmtpConfig | null, opts: { to: string; subject: s
       text: htmlToText(opts.html),
       headers: opts.headers,
     });
-    return { ok: true };
+    const messageId = /^250 Ok (\S+)/i.exec(String(info.response ?? ""))?.[1];
+    return { ok: true, messageId };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "send failed" };
   }

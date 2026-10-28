@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { sendSmtpMail } from "@/lib/smtp";
 import { DEFAULT_TEMPLATES, renderTemplateEmail, type EmailTemplate } from "@/lib/email-template";
+import { MAX_EMAIL_ATTEMPTS } from "@/lib/email-status";
 
 type EmailJob = {
   id: string;
@@ -151,7 +152,35 @@ export async function runEmailDispatcher(origin: string) {
       return { id: j.id, ok: r.ok, error: r.error };
     }),
   );
+  await scheduleRetries(results.filter((r) => !r.ok));
   return { ok: true, processed: results.length, results };
+}
+
+// Hostinger answers a burst of sends with "451 4.7.1 Ratelimit exceeded".
+// Retrying every minute used up all the attempts while the limit was still
+// on, so a temporary failure now waits longer each time (5, 15, 45, then 120
+// minutes). A permanent one, like a bad address, stops at once.
+const RETRY_DELAYS_MIN = [5, 15, 45, 120];
+
+function isTemporaryFailure(error: string | undefined) {
+  if (!error) return false;
+  return /\b4\d\d\b|\b4\.\d{1,3}\.\d{1,3}\b|rate ?limit|too many|try again|timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ESOCKET|EAI_AGAIN/i.test(error)
+    && !/\b5\d\d\b|\b5\.\d{1,3}\.\d{1,3}\b/.test(error);
+}
+
+async function scheduleRetries(failed: { id: string; error?: string }[]) {
+  if (!failed.length) return;
+  const { data } = await supabaseAdmin.from("email_jobs").select("id,attempts").in("id", failed.map((f) => f.id));
+  const attempts = new Map((data ?? []).map((j) => [j.id, j.attempts]));
+  await Promise.all(failed.map((f) => {
+    const n = attempts.get(f.id) ?? MAX_EMAIL_ATTEMPTS;
+    if (!isTemporaryFailure(f.error)) {
+      return supabaseAdmin.from("email_jobs").update({ attempts: MAX_EMAIL_ATTEMPTS }).eq("id", f.id);
+    }
+    if (n >= MAX_EMAIL_ATTEMPTS) return;
+    const delayMin = RETRY_DELAYS_MIN[n - 1] ?? RETRY_DELAYS_MIN[RETRY_DELAYS_MIN.length - 1];
+    return supabaseAdmin.from("email_jobs").update({ send_at: new Date(Date.now() + delayMin * 60_000).toISOString() }).eq("id", f.id);
+  }));
 }
 
 export const Route = createFileRoute("/api/public/hooks/email-dispatcher")({

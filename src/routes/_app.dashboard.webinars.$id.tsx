@@ -1,7 +1,7 @@
 import { createFileRoute, Link, Outlet, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, CornerDownRight, ExternalLink, Copy, Trash2, Users, Radio, Youtube, Save, Pencil, CreditCard, Upload, CheckCircle2, Film, Code2, Sparkles, MessageSquare, Trash, FileText, X, Lock, Target, BarChart3 } from "lucide-react";
+import { ArrowLeft, CornerDownRight, ExternalLink, Copy, Trash2, Users, Radio, Youtube, Save, Pencil, CreditCard, Upload, CheckCircle2, Film, Code2, Sparkles, MessageSquare, Trash, FileText, X, Lock, Target, BarChart3, RotateCw } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,8 @@ import { useUserPlan } from "@/hooks/use-user-plan";
 import { useAuth } from "@/hooks/use-auth";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { adminEndWebinarSession, adminDeleteWebinar } from "@/lib/admin-webinars.functions";
+import { retryFailedEmails } from "@/lib/email-retry.functions";
+import { emailGaveUp } from "@/lib/email-status";
 import { isMetaPixelId, isTikTokPixelId } from "@/lib/pixels";
 import { taggedLink } from "@/lib/traffic-source";
 import { toast } from "sonner";
@@ -1463,23 +1465,46 @@ function EmailsOverview({ webinarId }: { webinarId: string }) {
   const { data: jobs } = useQuery({
     queryKey: ["webinar-email-jobs", webinarId],
     queryFn: async () => {
-      const { data } = await supabase.from("email_jobs").select("kind,send_at,sent_at,error").eq("webinar_id", webinarId).order("send_at", { ascending: false }).limit(1000);
-      return (data ?? []) as { kind: string; send_at: string; sent_at: string | null; error: string | null }[];
+      const { data } = await supabase.from("email_jobs").select("kind,send_at,sent_at,error,attempts").eq("webinar_id", webinarId).order("send_at", { ascending: false }).limit(1000);
+      return (data ?? []) as { kind: string; send_at: string; sent_at: string | null; error: string | null; attempts: number }[];
     },
     refetchInterval: 60_000,
   });
   const byKind = new Map<string, { sent: number; queued: number; failed: number }>();
   for (const j of jobs ?? []) {
     const k = byKind.get(j.kind) ?? { sent: 0, queued: 0, failed: 0 };
-    if (j.sent_at) k.sent++; else if (j.error) k.failed++; else k.queued++;
+    if (j.sent_at) k.sent++; else if (emailGaveUp(j)) k.failed++; else k.queued++;
     byKind.set(j.kind, k);
   }
   const label = (k: string) => k.startsWith("custom_") ? k.replace(/^custom_/, "").replace(/_[a-z0-9]+$/, "").replace(/_/g, " ") : k.replace(/_/g, " ");
+  const totalFailed = [...byKind.values()].reduce((n, v) => n + v.failed, 0);
+  const qc = useQueryClient();
+  const retry = useServerFn(retryFailedEmails);
+  const retryFailed = useMutation({
+    mutationFn: async () => {
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) throw new Error("Not signed in");
+      return retry({ data: { webinarId, accessToken } });
+    },
+    onSuccess: ({ requeued }) => {
+      toast.success(`${requeued} email${requeued === 1 ? "" : "s"} queued again. They go out within a minute.`);
+      qc.invalidateQueries({ queryKey: ["webinar-email-jobs", webinarId] });
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't retry the emails."),
+  });
   return (
     <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
       <div className="mb-1 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-base font-semibold">Emails for this webinar</h2>
-        <Link to="/dashboard/emails"><Button variant="outline" size="sm"><Pencil className="mr-1 h-3.5 w-3.5" /> Edit emails or send one</Button></Link>
+        <div className="flex flex-wrap gap-2">
+          {totalFailed > 0 && (
+            <Button variant="outline" size="sm" onClick={() => retryFailed.mutate()} disabled={retryFailed.isPending}>
+              <RotateCw className="mr-1 h-3.5 w-3.5" /> {retryFailed.isPending ? "Retrying…" : `Retry ${totalFailed} failed`}
+            </Button>
+          )}
+          <Link to="/dashboard/emails"><Button variant="outline" size="sm"><Pencil className="mr-1 h-3.5 w-3.5" /> Edit emails or send one</Button></Link>
+        </div>
       </div>
       <p className="mb-4 text-xs text-muted-foreground">Confirmation, reminders and follow-ups go out on their own for every registrant. Edit the wording and timing on the Emails page.</p>
       {!byKind.size ? (

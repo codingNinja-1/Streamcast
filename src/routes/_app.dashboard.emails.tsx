@@ -5,6 +5,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { sendCustomEmail } from "@/lib/custom-email.functions";
+import { sendDueEmailsNow } from "@/lib/email-retry.functions";
+import { emailGaveUp, emailRetrying } from "@/lib/email-status";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -492,14 +494,20 @@ function EmailLog() {
   });
   const [open, setOpen] = useState<Job | null>(null);
   const [sending, setSending] = useState(false);
+  const dispatchNow = useServerFn(sendDueEmailsNow);
 
   async function sendDueNow() {
     setSending(true);
     try {
-      const res = await fetch("/api/public/hooks/email-dispatcher", { method: "POST" });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.error ?? "Dispatch failed");
+      const { data: sess } = await supabase.auth.getSession();
+      const accessToken = sess.session?.access_token;
+      if (!accessToken) throw new Error("Not signed in");
+      const res = await dispatchNow({ data: { accessToken } });
+      if (res.busy) toast.info("Emails are already being sent. Check back in a minute.");
+      else toast.success(res.processed ? `Sent ${res.processed} due email${res.processed === 1 ? "" : "s"}.` : "No emails are due right now.");
       await refetch();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't send due emails.");
     } finally {
       setSending(false);
     }
@@ -520,8 +528,8 @@ function EmailLog() {
       {data && data.length > 0 && (
         <div className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatTile label="SENT" value={data.filter((j) => j.sent_at).length} tone="good" hint="Delivered to the mail server" />
-          <StatTile label="WAITING" value={data.filter((j) => !j.sent_at && !j.error).length} hint="Scheduled to go out" />
-          <StatTile label="FAILED" value={data.filter((j) => !j.sent_at && j.error).length} tone={data.some((j) => !j.sent_at && j.error) ? "live" : "default"} hint="Hover a row to see why" />
+          <StatTile label="WAITING" value={data.filter((j) => !j.sent_at && !emailGaveUp(j)).length} hint="Scheduled or retrying" />
+          <StatTile label="FAILED" value={data.filter(emailGaveUp).length} tone={data.some(emailGaveUp) ? "live" : "default"} hint="Hover a row to see why" />
           <StatTile label="IN THIS LOG" value={data.length} hint="Most recent emails" />
         </div>
       )}
@@ -559,6 +567,8 @@ function EmailLog() {
                   <td className="p-3">
                     {j.sent_at ? (
                       <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-500">Sent</span>
+                    ) : emailRetrying(j) ? (
+                      <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-500" title={j.error ?? undefined}>Retrying</span>
                     ) : j.error ? (
                       <span className="rounded-full bg-destructive/15 px-2.5 py-0.5 text-xs font-semibold text-destructive" title={j.error}>Failed</span>
                     ) : (

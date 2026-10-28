@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { isCompleteEmail, INCOMPLETE_EMAIL_MESSAGE } from "@/lib/email-address";
 import { trackWebinarEvent } from "@/lib/pixels";
 import { saveSource } from "@/lib/traffic-source";
 
@@ -162,6 +163,7 @@ function EmbedForm() {
   async function register(e: React.FormEvent) {
     e.preventDefault();
     if (webinar.is_automated && !selectedOcc) return toast.error("Please pick a session.");
+    if (!isCompleteEmail(email)) return toast.error(INCOMPLETE_EMAIL_MESSAGE);
     setBusy(true);
     try {
       const { data, error } = await supabase.rpc("register_for_webinar", {

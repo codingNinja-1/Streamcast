@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
+import { isCompleteEmail, INCOMPLETE_EMAIL_MESSAGE } from "@/lib/email-address";
 import { trackWebinarEvent } from "@/lib/pixels";
 import { captureSource, saveSource } from "@/lib/traffic-source";
 import { formatScheduled } from "@/components/webinar-status";
@@ -125,6 +126,7 @@ function RegistrationForm() {
   async function register(e: React.FormEvent) {
     e.preventDefault();
     if (webinar.is_automated && !selectedOcc) return toast.error("Please pick a time.");
+    if (!isCompleteEmail(email)) return toast.error(INCOMPLETE_EMAIL_MESSAGE);
     setBusy(true);
     try {
       const { data, error } = await supabase.rpc("register_for_webinar", {

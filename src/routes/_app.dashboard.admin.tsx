@@ -16,6 +16,7 @@ import { getBillingOverview } from "@/lib/admin-billing.functions";
 import { getAdminUsers, getReferralAudit } from "@/lib/admin-users.functions";
 import { adminEndWebinarSession, adminDeleteWebinar } from "@/lib/admin-webinars.functions";
 import { NurtureSettings } from "@/components/nurture-settings";
+import { SmtpSettings } from "@/components/smtp-settings";
 import { whatsappLink } from "@/lib/phone";
 import { toast } from "sonner";
 import { PageHeader, StatTile } from "@/components/page-header";
@@ -715,6 +716,7 @@ function AdminPage() {
           </div>
         )}
 
+        <SmtpSettings />
         <NurtureSettings />
         </>
       )}

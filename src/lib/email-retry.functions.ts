@@ -24,7 +24,7 @@ async function userIdFromToken(accessToken: string) {
 // job can't go out twice by racing the tick. An email meant to go out before
 // its session is skipped once that session has started: nobody should get
 // "starting in 2 minutes" for a webinar that's over.
-async function requeueFailed(webinarId?: string) {
+async function requeueFailed(filter: { webinarId?: string; ids?: string[] } = {}) {
   let query = supabaseAdmin
     .from("email_jobs")
     .select("id,send_at,occurrence_id,webinar_id")
@@ -32,7 +32,8 @@ async function requeueFailed(webinarId?: string) {
     .not("error", "is", null)
     .gte("attempts", MAX_EMAIL_ATTEMPTS)
     .limit(5000);
-  if (webinarId) query = query.eq("webinar_id", webinarId);
+  if (filter.webinarId) query = query.eq("webinar_id", filter.webinarId);
+  if (filter.ids) query = query.in("id", filter.ids);
   const { data: jobs, error } = await query;
   if (error) throw new Error(error.message);
   if (!jobs?.length) return { requeued: 0, skipped: 0 };
@@ -74,7 +75,18 @@ export const retryFailedEmails = createServerFn({ method: "POST" })
     const { data: webinar } = await supabaseAdmin.from("webinars").select("host_id").eq("id", data.webinarId).maybeSingle();
     if (!webinar) throw new Error("Webinar not found");
     if (webinar.host_id !== userId && !(await isAdminUser(userId))) throw new Error("Not the host");
-    return requeueFailed(data.webinarId);
+    return requeueFailed({ webinarId: data.webinarId });
+  });
+
+// Admin only: the failed emails an admin ticked on the Admin page.
+export const retrySelectedEmails = createServerFn({ method: "POST" })
+  .inputValidator(z.object({ accessToken: z.string().min(1), ids: z.array(z.string().uuid()).min(1).max(500) }).parse)
+  .handler(async ({ data }) => {
+    const userId = await userIdFromToken(data.accessToken);
+    if (!(await isAdminUser(userId))) throw new Error("Not authorized");
+    const result = await requeueFailed({ ids: data.ids });
+    console.warn(`[audit] admin ${userId} re-queued ${result.requeued} selected failed emails (${result.skipped} skipped as stale)`);
+    return result;
   });
 
 // Admin only: every failed email on the platform.

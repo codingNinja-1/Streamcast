@@ -17,7 +17,7 @@ import { getAdminUsers, getReferralAudit } from "@/lib/admin-users.functions";
 import { adminEndWebinarSession, adminDeleteWebinar } from "@/lib/admin-webinars.functions";
 import { NurtureSettings } from "@/components/nurture-settings";
 import { SmtpSettings } from "@/components/smtp-settings";
-import { retryAllFailedEmails } from "@/lib/email-retry.functions";
+import { retryAllFailedEmails, retrySelectedEmails } from "@/lib/email-retry.functions";
 import { MAX_EMAIL_ATTEMPTS } from "@/lib/email-status";
 import { whatsappLink } from "@/lib/phone";
 import { toast } from "sonner";
@@ -68,6 +68,8 @@ function AdminPage() {
   const qc = useQueryClient();
   const [endingId, setEndingId] = useState<string | null>(null);
   const [emailFilter, setEmailFilter] = useState<"pending" | "sent" | "failed" | null>(null);
+  // Failed emails ticked for "Retry selected".
+  const [selectedFailed, setSelectedFailed] = useState<Set<string>>(new Set());
   const [userFilter, setUserFilter] = useState<"all" | "pro" | "free">("all");
   const [showIssues, setShowIssues] = useState(false);
   const fetchBilling = useServerFn(getBillingOverview);
@@ -138,6 +140,20 @@ function AdminPage() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
+  const retrySelectedFailed = useServerFn(retrySelectedEmails);
+  const retrySelected = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const { data: sess } = await supabase.auth.getSession();
+      return retrySelectedFailed({ data: { accessToken: sess.session?.access_token ?? "", ids } });
+    },
+    onSuccess: ({ requeued, skipped }) => {
+      const skippedNote = skipped ? ` ${skipped} skipped because their session already started.` : "";
+      toast.success(`${requeued} email${requeued === 1 ? "" : "s"} queued again. They go out within a minute.${skippedNote}`, { duration: 10_000 });
+      setSelectedFailed(new Set());
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
   const accessToken = async () => (await supabase.auth.getSession()).data.session?.access_token ?? "";
 
   // Ends every live showing of a webinar (automated or one-off) via the server,
@@ -174,7 +190,7 @@ function AdminPage() {
     queryFn: async () => {
       // Each email state is its own query with an exact count: one "latest 500"
       // list filled up with upcoming reminders and hid every sent and failed email.
-      const jobCols = "id,kind,to_email,send_at,sent_at,error,attempts";
+      const jobCols = "id,kind,to_email,send_at,sent_at,error,attempts,webinar_id";
       const [webinarsRes, profilesRes, registrationsRes, occurrencesRes, pendingRes, sentRes, failedRes] = await Promise.all([
         supabase.from("webinars").select("id,title,status,host_id,is_automated,scheduled_at,created_at").order("created_at", { ascending: false }),
         supabase.from("profiles").select("id,display_name,created_at"),
@@ -252,6 +268,16 @@ function AdminPage() {
   );
 
   const filteredEmails = emailFilter ? emails[emailFilter].rows : [];
+  const webinarTitleById = new Map(webinars.map((w) => [w.id, w.title]));
+  const failedIds = emails.failed.rows.map((j) => j.id);
+  const selectedIds = failedIds.filter((id) => selectedFailed.has(id));
+  const allFailedSelected = failedIds.length > 0 && selectedIds.length === failedIds.length;
+  const toggleFailed = (id: string) =>
+    setSelectedFailed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
 
   // ── Launch funnel (activation) ──
   const activeSubs = (subscriptions ?? []).filter((s) => s.status === "active" || s.status === "non_renewing");
@@ -681,6 +707,16 @@ function AdminPage() {
             <p className="text-xs text-muted-foreground">Tap a card to see the emails in that state.</p>
           </div>
           {emails.failed.count > 0 && (
+            <div className="flex flex-wrap gap-2">
+            {selectedIds.length > 0 && (
+              <Button
+                size="sm"
+                disabled={retrySelected.isPending}
+                onClick={() => retrySelected.mutate(selectedIds)}
+              >
+                <RotateCw className="mr-1 h-3.5 w-3.5" /> {retrySelected.isPending ? "Retrying…" : `Retry ${selectedIds.length} selected`}
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -689,6 +725,7 @@ function AdminPage() {
             >
               <RotateCw className="mr-1 h-3.5 w-3.5" /> {retryAll.isPending ? "Retrying…" : `Retry all ${emails.failed.count} failed`}
             </Button>
+            </div>
           )}
         </div>
         <div className="mb-6 grid gap-3 grid-cols-3">
@@ -717,16 +754,29 @@ function AdminPage() {
           <div className="overflow-hidden rounded-2xl border border-border bg-card/70">
             <div className="border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium uppercase text-muted-foreground">
               {emailFilter} emails ({emails[emailFilter].count}{emails[emailFilter].count > filteredEmails.length ? `, latest ${filteredEmails.length} below` : ""})
+              {emailFilter === "failed" && filteredEmails.length > 0 && <span className="ml-2 normal-case">· Tick emails to retry only those.</span>}
             </div>
             {filteredEmails.length === 0 ? (
               <div className="p-6 text-center text-sm text-muted-foreground">No {emailFilter} emails.</div>
             ) : (
             <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-sm">
+            <table className="w-full min-w-[860px] text-sm">
               <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
                 <tr>
+                  {emailFilter === "failed" && (
+                    <th className="w-10 p-3">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all failed emails"
+                        checked={allFailedSelected}
+                        onChange={() => setSelectedFailed(allFailedSelected ? new Set() : new Set(failedIds))}
+                        className="h-4 w-4 accent-primary"
+                      />
+                    </th>
+                  )}
                   <th className="p-3">Kind</th>
                   <th className="p-3">To</th>
+                  <th className="p-3">Webinar</th>
                   <th className="p-3">{emailFilter === "sent" ? "Sent at" : "Scheduled for"}</th>
                   <th className="p-3">Attempts</th>
                   {emailFilter === "failed" && <th className="p-3">Error</th>}
@@ -734,9 +784,23 @@ function AdminPage() {
               </thead>
               <tbody>
                 {filteredEmails.map((j) => (
-                  <tr key={j.id} className="border-b border-border/60 last:border-0">
+                  <tr key={j.id} className={`border-b border-border/60 last:border-0 ${selectedFailed.has(j.id) && emailFilter === "failed" ? "bg-primary/5" : ""}`}>
+                    {emailFilter === "failed" && (
+                      <td className="p-3">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${j.to_email}`}
+                          checked={selectedFailed.has(j.id)}
+                          onChange={() => toggleFailed(j.id)}
+                          className="h-4 w-4 accent-primary"
+                        />
+                      </td>
+                    )}
                     <td className="p-3">{j.kind}</td>
                     <td className="p-3 text-muted-foreground">{j.to_email}</td>
+                    <td className="max-w-[220px] truncate p-3 text-muted-foreground" title={j.webinar_id ? webinarTitleById.get(j.webinar_id) : undefined}>
+                      {(j.webinar_id && webinarTitleById.get(j.webinar_id)) || "—"}
+                    </td>
                     <td className="p-3 text-muted-foreground">
                       {new Date(emailFilter === "sent" ? j.sent_at! : j.send_at).toLocaleString()}
                     </td>

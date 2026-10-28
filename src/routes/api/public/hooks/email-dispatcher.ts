@@ -159,11 +159,15 @@ export async function runEmailDispatcher(origin: string) {
 // Hostinger answers a burst of sends with "451 4.7.1 Ratelimit exceeded".
 // Retrying every minute used up all the attempts while the limit was still
 // on, so a temporary failure now waits longer each time (5, 15, 45, then 120
-// minutes). A permanent one, like a bad address, stops at once.
+// minutes). A permanent one, like a bad address, stops at once. A missing or
+// wrong SMTP login counts as temporary.
 const RETRY_DELAYS_MIN = [5, 15, 45, 120];
 
 function isTemporaryFailure(error: string | undefined) {
   if (!error) return false;
+  // Convo's own settings are missing or wrong: retry, so emails survive until
+  // an admin fixes the SMTP login.
+  if (/not configured|Invalid login|\b535\b|EAUTH|authentication/i.test(error)) return true;
   return /\b4\d\d\b|\b4\.\d{1,3}\.\d{1,3}\b|rate ?limit|too many|try again|timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ESOCKET|EAI_AGAIN/i.test(error)
     && !/\b5\d\d\b|\b5\.\d{1,3}\.\d{1,3}\b/.test(error);
 }

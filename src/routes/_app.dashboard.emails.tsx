@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { sendCustomEmail } from "@/lib/custom-email.functions";
 import { sendDueEmailsNow } from "@/lib/email-retry.functions";
-import { emailGaveUp, emailRetrying } from "@/lib/email-status";
+import { EmailLogSections } from "@/components/email-log-sections";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -17,7 +17,7 @@ import { Mail, FileText, Plus, Trash2 } from "lucide-react";
 import { TEMPLATE_PLACEHOLDERS } from "@/lib/email-template";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
-import { PageHeader, StatTile } from "@/components/page-header";
+import { PageHeader } from "@/components/page-header";
 
 export const Route = createFileRoute("/_app/dashboard/emails")({
   component: EmailLog,
@@ -465,34 +465,8 @@ function SequenceSection() {
   );
 }
 
-type Job = {
-  id: string;
-  kind: string;
-  to_email: string | null;
-  to_name: string | null;
-  send_at: string;
-  sent_at: string | null;
-  attempts: number;
-  error: string | null;
-  preview_html: string | null;
-  preview_subject: string | null;
-};
-
 function EmailLog() {
-  const { data, isLoading, refetch } = useQuery({
-    queryKey: ["email-jobs"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("email_jobs")
-        .select("id,kind,to_email,to_name,send_at,sent_at,attempts,error,preview_html,preview_subject")
-        .order("send_at", { ascending: false })
-        .limit(100);
-      if (error) throw error;
-      return data as Job[];
-    },
-    refetchInterval: 10000,
-  });
-  const [open, setOpen] = useState<Job | null>(null);
+  const qc = useQueryClient();
   const [sending, setSending] = useState(false);
   const dispatchNow = useServerFn(sendDueEmailsNow);
 
@@ -505,7 +479,7 @@ function EmailLog() {
       const res = await dispatchNow({ data: { accessToken } });
       if (res.busy) toast.info("Emails are already being sent. Check back in a minute.");
       else toast.success(res.processed ? `Sent ${res.processed} due email${res.processed === 1 ? "" : "s"}.` : "No emails are due right now.");
-      await refetch();
+      await qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("email-log") });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't send due emails.");
     } finally {
@@ -519,92 +493,13 @@ function EmailLog() {
         eyebrow="EMAILS"
         title="Email log"
         subtitle="Confirmation, reminder and custom emails for your webinars."
-        actions={<>
-          <Button onClick={sendDueNow} disabled={sending}>{sending ? "Sending…" : "Send due emails now"}</Button>
-          <Button variant="outline" onClick={() => refetch()}>Refresh</Button>
-        </>}
+        actions={<Button onClick={sendDueNow} disabled={sending}>{sending ? "Sending…" : "Send due emails now"}</Button>}
       />
-
-      {data && data.length > 0 && (
-        <div className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatTile label="SENT" value={data.filter((j) => j.sent_at).length} tone="good" hint="Delivered to the mail server" />
-          <StatTile label="WAITING" value={data.filter((j) => !j.sent_at && !emailGaveUp(j)).length} hint="Scheduled or retrying" />
-          <StatTile label="FAILED" value={data.filter(emailGaveUp).length} tone={data.some(emailGaveUp) ? "live" : "default"} hint="Hover a row to see why" />
-          <StatTile label="IN THIS LOG" value={data.length} hint="Most recent emails" />
-        </div>
-      )}
 
       <ComposeSection />
       <SequenceSection />
 
-      {isLoading ? (
-        <div className="text-muted-foreground">Loading…</div>
-      ) : !data || data.length === 0 ? (
-        <div className="rounded-2xl border border-border bg-card/70 p-10 text-center text-muted-foreground">
-          No emails yet. Register for a webinar to generate one.
-        </div>
-      ) : (
-        <div className="overflow-hidden rounded-2xl border border-border bg-card/70">
-          <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-sm">
-            <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
-              <tr>
-                <th className="p-3">Kind</th>
-                <th className="p-3">To</th>
-                <th className="p-3">Subject</th>
-                <th className="p-3">Send at</th>
-                <th className="p-3">Status</th>
-                <th className="p-3"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((j) => (
-                <tr key={j.id} className="border-b border-border/60 last:border-0">
-                  <td className="p-3"><Badge variant="secondary">{j.kind}</Badge></td>
-                  <td className="p-3">{j.to_name ? `${j.to_name} <${j.to_email}>` : j.to_email}</td>
-                  <td className="p-3 max-w-[280px] truncate">{j.preview_subject ?? <span className="text-muted-foreground">—</span>}</td>
-                  <td className="p-3 text-muted-foreground">{new Date(j.send_at).toLocaleString()}</td>
-                  <td className="p-3">
-                    {j.sent_at ? (
-                      <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-500">Sent</span>
-                    ) : emailRetrying(j) ? (
-                      <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-500" title={j.error ?? undefined}>Retrying</span>
-                    ) : j.error ? (
-                      <span className="rounded-full bg-destructive/15 px-2.5 py-0.5 text-xs font-semibold text-destructive" title={j.error}>Failed</span>
-                    ) : (
-                      <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">Waiting</span>
-                    )}
-                  </td>
-                  <td className="p-3 text-right">
-                    {j.preview_html && (
-                      <Button size="sm" variant="ghost" onClick={() => setOpen(j)}>Preview</Button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
-        </div>
-      )}
-
-      {open && (
-        <div
-          className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"
-          onClick={() => setOpen(null)}
-        >
-          <div
-            className="flex h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-card shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-border p-3">
-              <div className="text-sm font-medium truncate">{open.preview_subject}</div>
-              <Button size="sm" variant="ghost" onClick={() => setOpen(null)}>Close</Button>
-            </div>
-            <iframe title="email preview" sandbox="allow-same-origin" className="flex-1 bg-white" srcDoc={open.preview_html ?? ""} />
-          </div>
-        </div>
-      )}
+      <EmailLogSections />
     </div>
   );
 }

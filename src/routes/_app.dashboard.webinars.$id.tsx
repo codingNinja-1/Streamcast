@@ -1487,8 +1487,9 @@ function EmailsOverview({ webinarId }: { webinarId: string }) {
       if (!accessToken) throw new Error("Not signed in");
       return retry({ data: { webinarId, accessToken } });
     },
-    onSuccess: ({ requeued }) => {
-      toast.success(`${requeued} email${requeued === 1 ? "" : "s"} queued again. They go out within a minute.`);
+    onSuccess: ({ requeued, skipped }) => {
+      const skippedNote = skipped ? ` ${skipped} skipped because their session already started.` : "";
+      toast.success(`${requeued} email${requeued === 1 ? "" : "s"} queued again. They go out within a minute.${skippedNote}`);
       qc.invalidateQueries({ queryKey: ["webinar-email-jobs", webinarId] });
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't retry the emails."),

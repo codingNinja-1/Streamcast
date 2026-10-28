@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp, Settings, Gift, Megaphone, Trash2, LifeBuoy, Target, Newspaper } from "lucide-react";
+import { ShieldAlert, Users, Video, Radio, Mail, AlertTriangle, Banknote, TrendingUp, Settings, Gift, Megaphone, Trash2, LifeBuoy, Target, Newspaper, RotateCw } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -17,6 +17,8 @@ import { getAdminUsers, getReferralAudit } from "@/lib/admin-users.functions";
 import { adminEndWebinarSession, adminDeleteWebinar } from "@/lib/admin-webinars.functions";
 import { NurtureSettings } from "@/components/nurture-settings";
 import { SmtpSettings } from "@/components/smtp-settings";
+import { retryAllFailedEmails } from "@/lib/email-retry.functions";
+import { MAX_EMAIL_ATTEMPTS } from "@/lib/email-status";
 import { whatsappLink } from "@/lib/phone";
 import { toast } from "sonner";
 import { PageHeader, StatTile } from "@/components/page-header";
@@ -123,6 +125,19 @@ function AdminPage() {
 
   const adminEnd = useServerFn(adminEndWebinarSession);
   const adminDelete = useServerFn(adminDeleteWebinar);
+  const retryAllFailed = useServerFn(retryAllFailedEmails);
+  const retryAll = useMutation({
+    mutationFn: async () => {
+      const { data: sess } = await supabase.auth.getSession();
+      return retryAllFailed({ data: { accessToken: sess.session?.access_token ?? "" } });
+    },
+    onSuccess: ({ requeued, skipped }) => {
+      const skippedNote = skipped ? ` ${skipped} skipped because their session already started.` : "";
+      toast.success(`${requeued} email${requeued === 1 ? "" : "s"} queued again. They go out within a minute.${skippedNote}`, { duration: 10_000 });
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
   const accessToken = async () => (await supabase.auth.getSession()).data.session?.access_token ?? "";
 
   // Ends every live showing of a webinar (automated or one-off) via the server,
@@ -157,24 +172,36 @@ function AdminPage() {
     queryKey: ["admin-overview"],
     enabled: isAdmin,
     queryFn: async () => {
-      const [webinarsRes, profilesRes, registrationsRes, occurrencesRes, emailJobsRes] = await Promise.all([
+      // Each email state is its own query with an exact count: one "latest 500"
+      // list filled up with upcoming reminders and hid every sent and failed email.
+      const jobCols = "id,kind,to_email,send_at,sent_at,error,attempts";
+      const [webinarsRes, profilesRes, registrationsRes, occurrencesRes, pendingRes, sentRes, failedRes] = await Promise.all([
         supabase.from("webinars").select("id,title,status,host_id,is_automated,scheduled_at,created_at").order("created_at", { ascending: false }),
         supabase.from("profiles").select("id,display_name,created_at"),
         supabase.from("registrations").select("id,webinar_id"),
         supabase.from("webinar_occurrences").select("id,webinar_id,starts_at,status").in("status", ["live", "scheduled"]),
-        supabase.from("email_jobs").select("id,kind,to_email,send_at,sent_at,error,attempts").order("send_at", { ascending: false }).limit(500),
+        // Waiting to send, including ones still being retried.
+        supabase.from("email_jobs").select(jobCols, { count: "exact" }).is("sent_at", null).or(`error.is.null,attempts.lt.${MAX_EMAIL_ATTEMPTS}`).order("send_at", { ascending: true }).limit(200),
+        supabase.from("email_jobs").select(jobCols, { count: "exact" }).not("sent_at", "is", null).order("sent_at", { ascending: false }).limit(200),
+        supabase.from("email_jobs").select(jobCols, { count: "exact" }).is("sent_at", null).not("error", "is", null).gte("attempts", MAX_EMAIL_ATTEMPTS).order("send_at", { ascending: false }).limit(200),
       ]);
       if (webinarsRes.error) throw webinarsRes.error;
       if (profilesRes.error) throw profilesRes.error;
       if (registrationsRes.error) throw registrationsRes.error;
       if (occurrencesRes.error) throw occurrencesRes.error;
-      if (emailJobsRes.error) throw emailJobsRes.error;
+      if (pendingRes.error) throw pendingRes.error;
+      if (sentRes.error) throw sentRes.error;
+      if (failedRes.error) throw failedRes.error;
       return {
         webinars: (webinarsRes.data ?? []) as WebinarRow[],
         profiles: profilesRes.data ?? [],
         registrations: registrationsRes.data ?? [],
         occurrences: occurrencesRes.data ?? [],
-        emailJobs: emailJobsRes.data ?? [],
+        emails: {
+          pending: { rows: pendingRes.data ?? [], count: pendingRes.count ?? 0 },
+          sent: { rows: sentRes.data ?? [], count: sentRes.count ?? 0 },
+          failed: { rows: failedRes.data ?? [], count: failedRes.count ?? 0 },
+        },
       };
     },
     refetchInterval: 20000,
@@ -203,7 +230,7 @@ function AdminPage() {
     );
   }
 
-  const { webinars, profiles, registrations, occurrences, emailJobs } = data;
+  const { webinars, profiles, registrations, occurrences, emails } = data;
   const nameByHost = new Map(profiles.map((p) => [p.id, p.display_name]));
   const regCountByWebinar = new Map<string, number>();
   for (const r of registrations) regCountByWebinar.set(r.webinar_id, (regCountByWebinar.get(r.webinar_id) ?? 0) + 1);
@@ -224,11 +251,7 @@ function AdminPage() {
     (o) => o.status === "scheduled" && Date.now() - new Date(o.starts_at).getTime() > 2 * 60 * 1000
   );
 
-  const pendingEmails = emailJobs.filter((j) => !j.sent_at && !j.error);
-  const failedEmails = emailJobs.filter((j) => !!j.error);
-  const sentEmails = emailJobs.filter((j) => !!j.sent_at);
-  const filteredEmails =
-    emailFilter === "pending" ? pendingEmails : emailFilter === "sent" ? sentEmails : emailFilter === "failed" ? failedEmails : [];
+  const filteredEmails = emailFilter ? emails[emailFilter].rows : [];
 
   // ── Launch funnel (activation) ──
   const activeSubs = (subscriptions ?? []).filter((s) => s.status === "active" || s.status === "non_renewing");
@@ -346,10 +369,10 @@ function AdminPage() {
             </p>
           </div>
         )}
-        {failedEmails.length > 0 && (
+        {emails.failed.count > 0 && (
           <div className="mb-6 rounded-xl border border-destructive/30 bg-destructive/10 p-4">
             <div className="flex items-center gap-2 text-sm font-medium text-destructive">
-              <AlertTriangle className="h-4 w-4" /> {failedEmails.length} email{failedEmails.length > 1 ? "s" : ""} failed to send
+              <AlertTriangle className="h-4 w-4" /> {emails.failed.count} email{emails.failed.count > 1 ? "s" : ""} failed to send
             </div>
           </div>
         )}
@@ -652,25 +675,39 @@ function AdminPage() {
       {tab === "emails" && (
         <>
         {/* Email delivery health */}
-        <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold"><Mail className="h-4 w-4" /> Email delivery</h2>
-        <p className="mb-3 text-xs text-muted-foreground">Tap a card to see the emails in that state.</p>
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-semibold"><Mail className="h-4 w-4" /> Email delivery</h2>
+            <p className="text-xs text-muted-foreground">Tap a card to see the emails in that state.</p>
+          </div>
+          {emails.failed.count > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={retryAll.isPending}
+              onClick={() => { if (confirm(`Queue all ${emails.failed.count} failed emails to send again? Emails about a session that has already started are skipped.`)) retryAll.mutate(); }}
+            >
+              <RotateCw className="mr-1 h-3.5 w-3.5" /> {retryAll.isPending ? "Retrying…" : `Retry all ${emails.failed.count} failed`}
+            </Button>
+          )}
+        </div>
         <div className="mb-6 grid gap-3 grid-cols-3">
           <StatCard
             label="Pending"
-            value={pendingEmails.length}
+            value={emails.pending.count}
             selected={emailFilter === "pending"}
             onClick={() => setEmailFilter(emailFilter === "pending" ? null : "pending")}
           />
           <StatCard
             label="Sent"
-            value={sentEmails.length}
+            value={emails.sent.count}
             selected={emailFilter === "sent"}
             onClick={() => setEmailFilter(emailFilter === "sent" ? null : "sent")}
           />
           <StatCard
             label="Failed"
-            value={failedEmails.length}
-            highlight={failedEmails.length > 0}
+            value={emails.failed.count}
+            highlight={emails.failed.count > 0}
             danger
             selected={emailFilter === "failed"}
             onClick={() => setEmailFilter(emailFilter === "failed" ? null : "failed")}
@@ -679,7 +716,7 @@ function AdminPage() {
         {emailFilter && (
           <div className="overflow-hidden rounded-2xl border border-border bg-card/70">
             <div className="border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium uppercase text-muted-foreground">
-              {emailFilter} emails ({filteredEmails.length})
+              {emailFilter} emails ({emails[emailFilter].count}{emails[emailFilter].count > filteredEmails.length ? `, latest ${filteredEmails.length} below` : ""})
             </div>
             {filteredEmails.length === 0 ? (
               <div className="p-6 text-center text-sm text-muted-foreground">No {emailFilter} emails.</div>
@@ -696,7 +733,7 @@ function AdminPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredEmails.slice(0, 50).map((j) => (
+                {filteredEmails.map((j) => (
                   <tr key={j.id} className="border-b border-border/60 last:border-0">
                     <td className="p-3">{j.kind}</td>
                     <td className="p-3 text-muted-foreground">{j.to_email}</td>

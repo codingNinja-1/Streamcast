@@ -150,7 +150,7 @@ async function emailUser(userId: string, subject: string, body: string, billingU
   const { html } = renderTemplateEmail({
     template: { subject, body }, toName: name, vars: {}, joinUrl: billingUrl, registrationUrl: null, ctaLabel: "Renew Pro",
   });
-  await sendSmtpMail({ to: email, subject, html });
+  await sendSmtpMail({ to: email, subject, html, log: { category: "pro_billing", userId } });
 }
 
 // Cron task (called from /tick): remind transfer payers a few days before their

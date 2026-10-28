@@ -114,10 +114,64 @@ export function htmlToText(html: string): string {
     .trim();
 }
 
+export type MailCategory =
+  | "registration_alert" // to a host: someone registered
+  | "follow_up" // to a host: nurture sequence
+  | "pro_billing" // to a host: Pro renewal reminders and receipts
+  | "viewer_boost" // to a host: viewer boost reminders
+  | "admin_alert" // to admins
+  | "bill" // Convo Bill
+  | "smtp_test"
+  | "other";
+
+// Records one send in mail_log for the Admin page. Best-effort: a missing table
+// (migration not applied) or a write error never affects the email itself.
+async function logMail(entry: { category: MailCategory; to: string; subject: string; ok: boolean; error?: string; userId?: string | null; mailbox: string }) {
+  try {
+    await supabaseAdmin.from("mail_log" as any).insert({
+      category: entry.category,
+      to_email: entry.to,
+      subject: entry.subject.slice(0, 300),
+      ok: entry.ok,
+      error: entry.error?.slice(0, 500) ?? null,
+      user_id: entry.userId ?? null,
+      mailbox: entry.mailbox,
+    });
+  } catch (e) {
+    console.warn("[mail_log]", e);
+  }
+}
+
 // fromName overrides the display name in SMTP_FROM; the address stays the same.
 // `account: "nurture"` sends from the personal follow-up mailbox instead.
-export async function sendSmtpMail(opts: { to: string; subject: string; html: string; headers?: Record<string, string>; fromName?: string; account?: "nurture" }): Promise<{ ok: boolean; error?: string }> {
+// Every send is logged in mail_log unless `log` is false (registrant emails,
+// which email_jobs already tracks).
+export async function sendSmtpMail(opts: {
+  to: string;
+  subject: string;
+  html: string;
+  headers?: Record<string, string>;
+  fromName?: string;
+  account?: "nurture";
+  log?: { category: MailCategory; userId?: string | null } | false;
+}): Promise<{ ok: boolean; error?: string }> {
   const config = opts.account === "nurture" ? await getNurtureSmtpConfig(opts.fromName ?? "Convo") : await getSmtpConfig();
+  const result = await deliver(config, opts);
+  if (opts.log !== false) {
+    await logMail({
+      category: opts.log?.category ?? "other",
+      userId: opts.log?.userId,
+      to: opts.to,
+      subject: opts.subject,
+      ok: result.ok,
+      error: result.error,
+      mailbox: config ? `${config.user.includes("@") ? config.user : config.from} via ${config.host}` : "not configured",
+    });
+  }
+  return result;
+}
+
+async function deliver(config: SmtpConfig | null, opts: { to: string; subject: string; html: string; headers?: Record<string, string>; fromName?: string }): Promise<{ ok: boolean; error?: string }> {
   if (!config) {
     return { ok: false, error: "Email delivery not configured (missing SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASSWORD/SMTP_FROM)" };
   }

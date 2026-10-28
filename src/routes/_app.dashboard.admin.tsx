@@ -17,6 +17,7 @@ import { getAdminUsers, getReferralAudit } from "@/lib/admin-users.functions";
 import { adminEndWebinarSession, adminDeleteWebinar } from "@/lib/admin-webinars.functions";
 import { NurtureSettings } from "@/components/nurture-settings";
 import { SmtpSettings } from "@/components/smtp-settings";
+import { HostEmailLog } from "@/components/host-email-log";
 import { retryAllFailedEmails, retrySelectedEmails } from "@/lib/email-retry.functions";
 import { MAX_EMAIL_ATTEMPTS } from "@/lib/email-status";
 import { whatsappLink } from "@/lib/phone";
@@ -817,6 +818,7 @@ function AdminPage() {
           </div>
         )}
 
+        <div className="mt-8"><HostEmailLog /></div>
         <SmtpSettings />
         <NurtureSettings />
         </>

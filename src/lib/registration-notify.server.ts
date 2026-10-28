@@ -76,7 +76,7 @@ async function emailHost(hostId: string, list: Row[], origin: string) {
   const { html } = renderTemplateEmail({
     template: { subject, body }, toName: name, vars: {}, joinUrl: url, registrationUrl: null, ctaLabel: "See registrants",
   });
-  const res = await sendSmtpMail({ to: email, subject, html });
+  const res = await sendSmtpMail({ to: email, subject, html, log: { category: "registration_alert", userId: hostId } });
   if (!res.ok) console.error("[registration-emails]", res.error);
   return res.ok;
 }

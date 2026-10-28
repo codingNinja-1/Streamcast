@@ -141,6 +141,7 @@ export const sendSmtpTestEmail = createServerFn({ method: "POST" })
       subject: data.account === "nurture" ? "Convo follow-up mailbox test" : "Convo SMTP test",
       html: `<p>This test email was sent through <b>${config?.host ?? "your SMTP server"}</b> at ${new Date().toUTCString()}.</p><p>If you can read this, Convo's email settings work.</p>`,
       ...(data.account === "nurture" ? { account: "nurture" as const, fromName: "Convo" } : {}),
+      log: { category: "smtp_test", userId },
     });
     return { ...result, to };
   });

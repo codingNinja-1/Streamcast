@@ -57,7 +57,7 @@ export const sendCustomEmail = createServerFn({ method: "POST" })
         joinUrl: null,
         registrationUrl: null,
       });
-      const result = await sendSmtpMail({ to: reg.email, subject, html });
+      const result = await sendSmtpMail({ to: reg.email, subject, html, log: false }); // recorded in email_jobs below
       results.push({ registrationId: reg.id, ok: result.ok, error: result.error });
 
       await supabaseAdmin.from("email_jobs").insert({

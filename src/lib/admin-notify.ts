@@ -73,7 +73,7 @@ export async function notifyAdmins(subject: string, html: string) {
       if (data.user?.email) emails.add(data.user.email);
     }
     if (process.env.ADMIN_NOTIFY_EMAIL) emails.add(process.env.ADMIN_NOTIFY_EMAIL);
-    await Promise.all([...emails].map((to) => sendSmtpMail({ to, subject, html })));
+    await Promise.all([...emails].map((to) => sendSmtpMail({ to, subject, html, log: { category: "admin_alert" } })));
   } catch (err) {
     console.error("[notifyAdmins]", err);
   }

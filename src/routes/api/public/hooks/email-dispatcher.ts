@@ -128,7 +128,8 @@ async function sendOne(job: EmailJob, origin: string, templates: Record<string, 
     .update({ preview_html: html, preview_subject: subject })
     .eq("id", job.id);
 
-  return sendSmtpMail({ to: job.to_email, subject, html });
+  // Registrant emails are tracked in email_jobs, so they skip mail_log.
+  return sendSmtpMail({ to: job.to_email, subject, html, log: false });
 }
 
 export async function runEmailDispatcher(origin: string) {

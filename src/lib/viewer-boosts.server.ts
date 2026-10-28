@@ -23,7 +23,7 @@ async function emailHost(hostId: string, subject: string, body: string, url: str
   const { html } = renderTemplateEmail({
     template: { subject, body }, toName: name, vars: {}, joinUrl: url, registrationUrl: null, ctaLabel: "Renew viewer boost",
   });
-  await sendSmtpMail({ to: email, subject, html });
+  await sendSmtpMail({ to: email, subject, html, log: { category: "viewer_boost", userId: hostId } });
   return true;
 }
 

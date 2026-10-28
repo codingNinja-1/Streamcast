@@ -69,6 +69,7 @@ async function sendTemplate(t: NurtureTemplate, to: string, userId: string, vars
     html,
     fromName: NURTURE_SENDER.fromName,
     account: "nurture",
+    log: { category: "follow_up", userId },
     headers: {
       "List-Unsubscribe": `<${unsub}>, <mailto:hello@everconvo.com?subject=unsubscribe>`,
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",

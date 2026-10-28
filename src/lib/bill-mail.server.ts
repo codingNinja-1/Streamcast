@@ -42,7 +42,7 @@ export async function runBillOutbox(limit = 20) {
     const { subject, html } = renderTemplateEmail({
       template: { subject: copy.subject, body: copy.body }, toName: row.to_name, vars: {}, joinUrl: row.link, registrationUrl: null, ctaLabel: copy.cta,
     });
-    const r = await sendSmtpMail({ to: row.to_email, subject, html, fromName: "Convo Bill" });
+    const r = await sendSmtpMail({ to: row.to_email, subject, html, fromName: "Convo Bill", log: { category: "bill" } });
     if (r.ok) sent++; else failed++;
     await supabaseAdmin.from("bill_outbox" as any).update({ link: null, error: r.ok ? null : (r.error ?? "send failed").slice(0, 500) }).eq("id", row.id);
   }

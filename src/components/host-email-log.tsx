@@ -7,7 +7,10 @@ import { Input } from "@/components/ui/input";
 
 const PAGE_SIZE = 50;
 
-type Status = "all" | "failed" | "sent";
+// "attempted": rebuilt from history, where the old emailers marked an email
+// done before sending it, so success can't be confirmed.
+type Status = "all" | "failed" | "sent" | "attempted";
+const STATUSES: Status[] = ["all", "failed", "sent", "attempted"];
 type Row = { id: string; created_at: string; category: string; to_email: string; user_id: string | null; subject: string | null; ok: boolean; error: string | null; mailbox: string | null };
 
 const CATEGORIES: Record<string, string> = {
@@ -40,7 +43,8 @@ export function HostEmailLog() {
   function filtered(select: string, s: Status, count?: boolean) {
     let q = supabase.from("mail_log" as any).select(select, count ? { count: "exact", head: true } : undefined);
     if (s === "failed") q = q.eq("ok", false);
-    if (s === "sent") q = q.eq("ok", true);
+    if (s === "sent") q = q.eq("ok", true).neq("mailbox", "history");
+    if (s === "attempted") q = q.eq("ok", true).eq("mailbox", "history");
     if (category) q = q.eq("category", category);
     if (query) q = q.ilike("to_email", `%${query.replace(/[%_]/g, "")}%`);
     return q;
@@ -50,9 +54,9 @@ export function HostEmailLog() {
     queryKey: ["host-mail-log-counts", category, query],
     refetchInterval: 20_000,
     queryFn: async () => {
-      const [all, failed, sent] = await Promise.all((["all", "failed", "sent"] as Status[]).map((s) => filtered("id", s, true)));
+      const [all, failed, sent, attempted] = await Promise.all(STATUSES.map((s) => filtered("id", s, true)));
       if (all.error) throw all.error;
-      return { all: all.count ?? 0, failed: failed.count ?? 0, sent: sent.count ?? 0 };
+      return { all: all.count ?? 0, failed: failed.count ?? 0, sent: sent.count ?? 0, attempted: attempted.count ?? 0 };
     },
   });
 
@@ -89,7 +93,7 @@ export function HostEmailLog() {
       <h2 className="flex items-center gap-2 text-lg font-semibold"><Send className="h-4 w-4" /> Emails to hosts</h2>
       <p className="mb-3 text-xs text-muted-foreground">
         New registration alerts, follow-ups, Pro billing, viewer boost and admin emails. Emails to registrants are in the cards above.
-        Emails marked "from history" went out before this log existed; failures from that time weren't kept.
+        "Sent" means the mail server accepted it. "Attempted" emails are from before this log existed: Convo tried to send them but didn't record the result, so likely failures are marked Failed.
       </p>
 
       {missingTable ? (
@@ -100,7 +104,7 @@ export function HostEmailLog() {
         <>
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <div className="flex rounded-lg border border-border p-0.5" role="tablist" aria-label="Status">
-              {(["all", "failed", "sent"] as Status[]).map((s) => (
+              {STATUSES.map((s) => (
                 <button
                   key={s}
                   type="button"
@@ -156,11 +160,15 @@ export function HostEmailLog() {
                         </td>
                         <td className="max-w-[280px] truncate p-3 text-muted-foreground" title={r.subject ?? undefined}>{r.subject ?? "—"}</td>
                         <td className="max-w-[280px] p-3">
-                          {r.ok ? (
-                            <span className="whitespace-nowrap">
-                              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-500" title={r.mailbox === "history" ? undefined : r.mailbox ?? undefined}>Sent</span>
-                              {r.mailbox === "history" && <span className="ml-1.5 text-xs text-muted-foreground" title="Rebuilt from Convo's records of emails that went out before this log existed">from history</span>}
+                          {r.ok && r.mailbox === "history" ? (
+                            <span
+                              className="whitespace-nowrap rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold text-muted-foreground"
+                              title="From before this log existed. Convo tried to send it, but back then it didn't record whether the mail server accepted it."
+                            >
+                              Attempted
                             </span>
+                          ) : r.ok ? (
+                            <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-500" title={r.mailbox ?? undefined}>Sent</span>
                           ) : (
                             <div className="truncate text-xs text-destructive" title={r.error ?? undefined}>
                               <span className="mr-1.5 rounded-full bg-destructive/15 px-2.5 py-0.5 font-semibold">Failed</span>{r.error}

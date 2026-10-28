@@ -75,17 +75,17 @@ async function handle(request: Request) {
   if (!isSnsMessage(body)) return new Response("Bad request", { status: 400 });
   if (!allowedTopic(body.TopicArn)) {
     console.warn(`[ses-events] rejected topic ${body.TopicArn} (not in SES_SNS_TOPIC_ARN)`);
-    return new Response("Forbidden", { status: 403 });
+    return new Response("Forbidden: topic not in SES_SNS_TOPIC_ARN", { status: 403 });
   }
   if (!(await verifySnsMessage(body))) {
-    console.warn("[ses-events] bad SNS signature");
-    return new Response("Forbidden", { status: 403 });
+    console.warn(`[ses-events] bad SNS signature (${body.Type}, version ${body.SignatureVersion}, cert ${body.SigningCertURL})`);
+    return new Response("Forbidden: bad SNS signature", { status: 403 });
   }
 
   if (body.Type === "SubscriptionConfirmation") {
     if (!isAwsSubscribeUrl(body.SubscribeURL)) return new Response("Bad request", { status: 400 });
     const res = await fetch(body.SubscribeURL);
-    console.log(`[ses-events] confirmed subscription to ${body.TopicArn}: ${res.status}`);
+    console.log(`[ses-events] subscription confirmation for ${body.TopicArn}: AWS answered ${res.status}`);
     return new Response(res.ok ? "Subscribed" : "Subscribe failed", { status: res.ok ? 200 : 502 });
   }
   if (body.Type !== "Notification") return new Response("OK");
@@ -107,6 +107,15 @@ export const Route = createFileRoute("/api/public/hooks/ses-events")({
   server: {
     handlers: {
       POST: ({ request }) => handle(request),
+      // Setup check: whether SES_SNS_TOPIC_ARN is set on this deployment and
+      // the topic names it allows (the last part of each ARN, not the ARN).
+      GET: () => {
+        const topics = (process.env.SES_SNS_TOPIC_ARN ?? "").split(",").map((t) => t.trim()).filter(Boolean);
+        return Response.json({
+          topicConfigured: topics.length > 0,
+          topics: topics.map((t) => ({ name: t.split(":").pop(), looksLikeTopicArn: /^arn:aws:sns:[a-z0-9-]+:\d{12}:[A-Za-z0-9_-]+$/.test(t) })),
+        });
+      },
     },
   },
 });

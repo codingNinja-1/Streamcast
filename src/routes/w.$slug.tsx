@@ -2,6 +2,7 @@ import { createFileRoute, notFound, Link, Outlet, useMatchRoute, useLocation } f
 import { useEffect, useMemo, useState } from "react";
 import { Calendar, Clock, Video, Check, Repeat } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { isAutomationPaused } from "@/lib/automation-paused";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -90,16 +91,20 @@ function RegistrationForm() {
     if (!webinar.is_automated) return;
     let cancelled = false;
     (async () => {
-      const { data } = await supabase
-        .from("webinar_occurrences")
-        .select("id,starts_at,status")
-        .eq("webinar_id", webinar.id)
-        .gt("starts_at", new Date().toISOString())
-        .order("starts_at", { ascending: true })
-        .limit(20);
+      const [{ data: occ }, paused] = await Promise.all([
+        supabase
+          .from("webinar_occurrences")
+          .select("id,starts_at,status")
+          .eq("webinar_id", webinar.id)
+          .gt("starts_at", new Date().toISOString())
+          .order("starts_at", { ascending: true })
+          .limit(20),
+        isAutomationPaused(webinar.id),
+      ]);
       if (cancelled) return;
-      setOccurrences((data as Occurrence[]) ?? []);
-      if (data && data.length > 0) setSelectedOcc(data[0].id);
+      const data = paused ? [] : ((occ as Occurrence[]) ?? []);
+      setOccurrences(data);
+      if (data.length > 0) setSelectedOcc(data[0].id);
     })();
     return () => { cancelled = true; };
   }, [webinar.id, webinar.is_automated]);

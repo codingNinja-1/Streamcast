@@ -228,7 +228,7 @@ function Dashboard() {
                       <Thumb w={w} className="aspect-video w-full" />
                       <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/70 to-transparent" />
                       <span className={`absolute left-3 top-3 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-[0.15em] ${next?.live ? "bg-live text-live-foreground" : w.status === "draft" ? "bg-muted text-muted-foreground" : "bg-background/80 text-foreground backdrop-blur"}`}>
-                        {next?.live ? "● LIVE" : w.status === "draft" ? "DRAFT" : next ? whenLabel(next.starts_at).toUpperCase() : "NO UPCOMING SHOWING"}
+                        {next?.live ? "● LIVE" : w.status === "draft" ? "DRAFT" : (w as any).is_automated && (w as any).automation_paused_at ? "PAUSED · RENEW PRO" : next ? whenLabel(next.starts_at).toUpperCase() : "NO UPCOMING SHOWING"}
                       </span>
                     </div>
                     <div className="flex flex-1 flex-col gap-3 p-4">

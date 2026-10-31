@@ -1886,6 +1886,7 @@ function WebinarDetail() {
               <span className="font-semibold">Admin access.</span> This is another host's webinar. Changes you make here save to their account.
             </div>
           )}
+          <AutomationPauseNotice webinar={webinar} />
           {/* Header: thumbnail, title, schedule line, actions */}
           <div className="flex flex-wrap items-start gap-5">
             <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-2xl border border-border bg-muted sm:w-56">
@@ -2217,6 +2218,30 @@ function WebinarDetail() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+// Automated webinars pause 3 days after the host's Pro ends (until they renew).
+function AutomationPauseNotice({ webinar }: { webinar: any }) {
+  if (!webinar?.is_automated) return null;
+  const pausedAt: string | null = webinar.automation_paused_at ?? null;
+  const warnedAt: string | null = webinar.automation_pause_warned_at ?? null;
+  if (!pausedAt && !warnedAt) return null;
+  const renew = <Link to="/dashboard/billing" className="font-medium text-primary underline">Renew Pro</Link>;
+  if (pausedAt) {
+    return (
+      <div className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-foreground">
+        <span className="font-semibold">Paused.</span> Pro has ended, so no new sessions start and the registration page isn't taking sign-ups. {renew} to start it again.
+      </div>
+    );
+  }
+  const pauseOn = new Date(new Date(warnedAt!).getTime() + 3 * 24 * 60 * 60 * 1000).toLocaleString(undefined, {
+    weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit",
+  });
+  return (
+    <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-foreground">
+      <span className="font-semibold">Pauses {pauseOn}.</span> Pro has ended. Automated webinars are a Pro feature, so this one stops running new sessions then. {renew} to keep it running.
     </div>
   );
 }

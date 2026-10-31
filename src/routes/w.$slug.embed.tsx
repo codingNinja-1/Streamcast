@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
+import { isAutomationPaused } from "@/lib/automation-paused";
 import { toast } from "sonner";
 import { isCompleteEmail, INCOMPLETE_EMAIL_MESSAGE } from "@/lib/email-address";
 import { trackWebinarEvent } from "@/lib/pixels";
@@ -53,14 +54,17 @@ export const Route = createFileRoute("/w/$slug/embed")({
     // has its session picker instead of filling it in after a second request.
     let occurrences: Occurrence[] = [];
     if (webinar.is_automated) {
-      const { data: occ } = await supabase
-        .from("webinar_occurrences")
-        .select("id,starts_at")
-        .eq("webinar_id", webinar.id)
-        .gt("starts_at", new Date().toISOString())
-        .order("starts_at", { ascending: true })
-        .limit(20);
-      occurrences = (occ as Occurrence[]) ?? [];
+      const [{ data: occ }, paused] = await Promise.all([
+        supabase
+          .from("webinar_occurrences")
+          .select("id,starts_at")
+          .eq("webinar_id", webinar.id)
+          .gt("starts_at", new Date().toISOString())
+          .order("starts_at", { ascending: true })
+          .limit(20),
+        isAutomationPaused(webinar.id),
+      ]);
+      occurrences = paused ? [] : ((occ as Occurrence[]) ?? []);
     }
     return { webinar, occurrences };
   },
@@ -113,14 +117,17 @@ function EmbedForm() {
   useEffect(() => {
     if (!webinar.is_automated) return;
     (async () => {
-      const { data } = await supabase
-        .from("webinar_occurrences")
-        .select("id,starts_at")
-        .eq("webinar_id", webinar.id)
-        .gt("starts_at", new Date().toISOString())
-        .order("starts_at", { ascending: true })
-        .limit(20);
-      const list = (data as Occurrence[]) ?? [];
+      const [{ data }, paused] = await Promise.all([
+        supabase
+          .from("webinar_occurrences")
+          .select("id,starts_at")
+          .eq("webinar_id", webinar.id)
+          .gt("starts_at", new Date().toISOString())
+          .order("starts_at", { ascending: true })
+          .limit(20),
+        isAutomationPaused(webinar.id),
+      ]);
+      const list = paused ? [] : ((data as Occurrence[]) ?? []);
       setOccurrences(list);
       // Keep the visitor's choice if it's still upcoming; otherwise pick the next one.
       setSelectedOcc((cur) => (cur && list.some((o) => o.id === cur) ? cur : list[0]?.id ?? null));

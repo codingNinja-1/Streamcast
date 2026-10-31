@@ -142,7 +142,7 @@ export async function grantTransferPro(p: TransferPayment): Promise<{ granted: b
   return { granted: true, periodEnd };
 }
 
-async function emailUser(userId: string, subject: string, body: string, billingUrl: string) {
+export async function emailUser(userId: string, subject: string, body: string, billingUrl: string) {
   const { data } = await supabaseAdmin.auth.admin.getUserById(userId);
   const email = data.user?.email;
   if (!email) return;
@@ -184,7 +184,7 @@ export async function runTransferRenewals(origin: string) {
     await emailUser(
       row.user_id,
       "Your Convo Pro ends soon",
-      `Your Convo Pro ends on ${endStr}.\n\nYou paid by transfer, so nothing renews automatically. Renew from your Billing page, by transfer or card, to keep Pro.\n\nIf you don't renew, your account moves to the Free plan: you won't be able to create automated webinars or change their video, AI replay chat and CSV export switch off, and recordings are kept for 7 days.`,
+      `Your Convo Pro ends on ${endStr}.\n\nYou paid by transfer, so nothing renews automatically. Renew from your Billing page, by transfer or card, to keep Pro.\n\nIf you don't renew, your account moves to the Free plan: your automated webinars pause 3 days later, AI replay chat and CSV export switch off, and recordings are kept for 7 days.`,
       billingUrl,
     );
     await createAdminNotification({

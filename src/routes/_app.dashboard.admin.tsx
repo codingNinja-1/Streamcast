@@ -101,6 +101,17 @@ function AdminPage() {
     refetchInterval: 60000,
   });
 
+  // Automated webinars paused because their host's Pro ended (none before
+  // 20261101120000 is applied, so a failed query just shows none).
+  const { data: pausedIds } = useQuery({
+    queryKey: ["admin-paused-webinars"],
+    enabled: isAdmin,
+    queryFn: async () => {
+      const { data } = await supabase.from("webinars").select("id" as any).not("automation_paused_at" as any, "is", null);
+      return new Set(((data ?? []) as unknown as { id: string }[]).map((w) => w.id));
+    },
+    refetchInterval: 60000,
+  });
   const { data: subscriptions } = useQuery({
     queryKey: ["admin-subscriptions"],
     enabled: isAdmin,
@@ -654,7 +665,11 @@ function AdminPage() {
                       <Link to="/dashboard/webinars/$id" params={{ id: w.id }} className="hover:underline">{w.title}</Link>
                     </td>
                     <td className="p-3 text-muted-foreground">{nameByHost.get(w.host_id) ?? "—"}</td>
-                    <td className="p-3"><StatusBadge status={displayStatus} scheduledAt={displayScheduledAt} /></td>
+                    <td className="p-3">
+                      {pausedIds?.has(w.id) && nextOcc?.status !== "live"
+                        ? <span className="inline-flex items-center rounded-full bg-destructive/15 px-2.5 py-0.5 text-xs font-medium text-destructive" title="Paused: the host's Pro ended">Paused · Pro ended</span>
+                        : <StatusBadge status={displayStatus} scheduledAt={displayScheduledAt} />}
+                    </td>
                     <td className="p-3">{regCountByWebinar.get(w.id) ?? 0}</td>
                     <td className="p-3 text-muted-foreground">{new Date(w.created_at).toLocaleDateString()}</td>
                     <td className="p-3 text-right">

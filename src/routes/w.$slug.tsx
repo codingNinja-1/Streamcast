@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Calendar, Clock, Video, Check, Repeat } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { isAutomationPaused } from "@/lib/automation-paused";
+import { oneOffHasEnded } from "@/lib/registration-closed";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,6 +24,7 @@ type Webinar = {
   status: string;
   is_automated: boolean;
   timezone: string;
+  live_started_at: string | null;
 };
 type Occurrence = { id: string; starts_at: string; status: string };
 
@@ -30,7 +32,7 @@ export const Route = createFileRoute("/w/$slug")({
   loader: async ({ params }) => {
     const { data, error } = await supabase
       .from("webinars")
-      .select("id,title,slug,description,scheduled_at,duration_min,cover_url,status,is_automated,timezone")
+      .select("id,title,slug,description,scheduled_at,duration_min,cover_url,status,is_automated,timezone,live_started_at")
       .eq("slug", params.slug)
       .neq("status", "draft")
       .maybeSingle();
@@ -232,6 +234,11 @@ function RegistrationForm() {
                 >
                   Open webinar room
                 </Link>
+              </div>
+            ) : oneOffHasEnded(webinar) ? (
+              <div className="text-center">
+                <h2 className="text-xl font-semibold">This webinar has ended</h2>
+                <p className="mt-2 text-sm text-muted-foreground">Registration is closed.</p>
               </div>
             ) : (
               <>

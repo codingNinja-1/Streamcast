@@ -4,6 +4,7 @@ import { Check } from "lucide-react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { isAutomationPaused } from "@/lib/automation-paused";
+import { oneOffHasEnded } from "@/lib/registration-closed";
 import { toast } from "sonner";
 import { isCompleteEmail, INCOMPLETE_EMAIL_MESSAGE } from "@/lib/email-address";
 import { trackWebinarEvent } from "@/lib/pixels";
@@ -17,6 +18,8 @@ type Webinar = {
   duration_min: number;
   is_automated: boolean;
   timezone: string;
+  status: string;
+  live_started_at: string | null;
 };
 type Occurrence = { id: string; starts_at: string };
 
@@ -43,7 +46,7 @@ export const Route = createFileRoute("/w/$slug/embed")({
   loader: async ({ params }) => {
     const { data, error } = await supabase
       .from("webinars")
-      .select("id,title,slug,scheduled_at,duration_min,is_automated,timezone")
+      .select("id,title,slug,scheduled_at,duration_min,is_automated,timezone,status,live_started_at")
       .eq("slug", params.slug)
       .neq("status", "draft")
       .maybeSingle();
@@ -288,6 +291,11 @@ function EmbedForm() {
               style={{ marginTop: 16, display: "inline-flex", width: "100%", alignItems: "center", justifyContent: "center", borderRadius: 8, background: brand, padding: "10px 16px", fontSize: 14, fontWeight: 600, color: "#fff", textDecoration: "none", boxSizing: "border-box" }}>
               Open webinar room
             </a>
+          </div>
+        ) : oneOffHasEnded(webinar) ? (
+          <div style={{ textAlign: "center" }}>
+            <div style={{ fontWeight: 600, color: p.text }}>This webinar has ended</div>
+            <p style={{ marginTop: 4, fontSize: 14, color: p.muted }}>Registration is closed.</p>
           </div>
         ) : (
           <form onSubmit={register} style={{ display: "flex", flexDirection: "column", gap: sp.gap }}>

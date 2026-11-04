@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { runScheduler } from "./scheduler";
 import { runEmailDispatcher } from "./email-dispatcher";
 import { runRecordingCleanup } from "@/lib/recording-cleanup.functions";
-import { runTranscriptHarvest } from "@/lib/mux.functions";
+import { runTranscriptHarvest, runPendingVideoUploads } from "@/lib/mux.functions";
 import { runAdminNotifications } from "@/lib/admin-notify";
 import { runRegistrationEmails } from "@/lib/registration-notify.server";
 import { runTransferRenewals } from "@/lib/pro-transfer.server";
@@ -78,7 +78,7 @@ async function runTick(origin: string) {
   try {
     // Tasks touch different tables, so run concurrently; each is isolated so a
     // slow or failing one can't discard the others' results.
-    const [scheduler, email, cleanup, transcripts, notifications, registrations, renewals, nurture, boosts, bill, pauses] = await Promise.all([
+    const [scheduler, email, cleanup, transcripts, notifications, registrations, renewals, nurture, boosts, bill, pauses, videos] = await Promise.all([
       settle(runScheduler()),
       settle(runEmailDispatcher(origin)),
       settle(runRecordingCleanup()),
@@ -90,8 +90,9 @@ async function runTick(origin: string) {
       settle(runViewerBoosts(origin)),
       settle(runBillOutbox()),
       settle(runAutomationPauses(origin)),
+      settle(runPendingVideoUploads()),
     ]);
-    const result = { scheduler, email, cleanup, transcripts, notifications, registrations, renewals, nurture, boosts, bill, pauses };
+    const result = { scheduler, email, cleanup, transcripts, notifications, registrations, renewals, nurture, boosts, bill, pauses, videos };
     const ms = Date.now() - startedAt;
     const failed = Object.entries(result).filter(([, r]) => r && typeof r === "object" && "error" in r);
     if (failed.length) console.error(`[tick] ${ms}ms, task errors:`, JSON.stringify(Object.fromEntries(failed)));

@@ -23,8 +23,9 @@ export function ProVideoLock() {
 }
 
 // Upload, replace or remove a webinar's Mux video. The video is saved to the
-// webinar as soon as Mux finishes processing it; onReady gets its length so a
-// form can fill in the duration.
+// webinar as soon as Mux finishes processing it (by this page, or by the tick
+// if the uploader has left); onReady gets its length so a form can fill in the
+// duration.
 export function MuxVideoUpload({
   webinarId,
   muxAssetId,
@@ -64,7 +65,7 @@ export function MuxVideoUpload({
     setProgress(0);
     try {
       const token = await accessToken();
-      const { uploadId, uploadUrl } = await createUpload({ data: { corsOrigin: window.location.origin, accessToken: token } });
+      const { uploadId, uploadUrl } = await createUpload({ data: { corsOrigin: window.location.origin, accessToken: token, webinarId } });
       if (!uploadUrl) throw new Error("Upload failed");
       await new Promise<void>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
@@ -83,10 +84,11 @@ export function MuxVideoUpload({
           const result = await getUploadStatus({ data: { uploadId, accessToken: token } });
           if (result.assetStatus === "ready" && result.playbackId && result.assetId) {
             if (pollRef.current) clearInterval(pollRef.current);
-            // .select() so a save that RLS skips is reported, not "ready".
+            // .select() so a save that RLS skips is reported, not "ready". The old
+            // video's transcript is cleared; the tick harvests the new one.
             const { data: saved, error } = await supabase
               .from("webinars")
-              .update({ mux_asset_id: result.assetId, mux_playback_id: result.playbackId } as any)
+              .update({ mux_asset_id: result.assetId, mux_playback_id: result.playbackId, transcript_cues: null, transcript_status: null } as any)
               .eq("id", webinarId)
               .select("id");
             if (error) throw error;
@@ -117,7 +119,7 @@ export function MuxVideoUpload({
     if (!confirm("Remove this video? It will be deleted from Mux.")) return;
     try {
       await deleteAsset({ data: { assetId: muxAssetId, accessToken: await accessToken() } });
-      const { error } = await supabase.from("webinars").update({ mux_asset_id: null, mux_playback_id: null } as any).eq("id", webinarId);
+      const { error } = await supabase.from("webinars").update({ mux_asset_id: null, mux_playback_id: null, transcript_cues: null, transcript_status: null } as any).eq("id", webinarId);
       if (error) throw error;
       qc.invalidateQueries({ queryKey: ["webinar", webinarId] });
       setStatus("idle");
@@ -154,7 +156,7 @@ export function MuxVideoUpload({
       ) : status === "processing" ? (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          Processing… you can keep editing.
+          Processing… you can leave this page. The video is added to the webinar when it's ready.
         </div>
       ) : status === "error" ? (
         <div className="flex items-center gap-2">

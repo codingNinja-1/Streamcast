@@ -1,6 +1,6 @@
 import { createFileRoute, notFound, Link, Outlet, useMatchRoute, useLocation } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { Calendar, Clock, Video, Check, Repeat } from "lucide-react";
+import { Calendar, Video, Check, Repeat } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { isAutomationPaused } from "@/lib/automation-paused";
 import { oneOffHasEnded } from "@/lib/registration-closed";
@@ -189,7 +189,6 @@ function RegistrationForm() {
                 ? (occurrences[0] ? fmt(occurrences[0].starts_at) : "TBA")
                 : formatScheduled(webinar.scheduled_at)}
             />
-            <InfoCard icon={<Clock className="h-4 w-4" />} label="Duration" value={`${webinar.duration_min} minutes`} />
           </div>
 
           {diff > 0 && (

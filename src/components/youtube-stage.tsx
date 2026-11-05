@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { parseYouTubeId } from "@/lib/youtube";
+import { UnmuteOverlay } from "@/components/unmute-overlay";
 
 export function YouTubeStage({
   url,
@@ -217,15 +218,7 @@ export function YouTubeStage({
         <div className="absolute inset-0" style={{ zIndex: 20 }} />
 
         {/* Unmute button — only shown after poster fades */}
-        {muted && revealed && (
-          <button
-            onClick={handleUnmute}
-            className="pointer-events-auto absolute bottom-4 right-4 inline-flex items-center gap-2 rounded-full bg-black/70 px-4 py-2 text-sm font-medium text-white backdrop-blur hover:bg-black/90"
-            style={{ zIndex: 30 }}
-          >
-            🔇 Click to unmute
-          </button>
-        )}
+        {muted && revealed && <UnmuteOverlay onUnmute={handleUnmute} />}
       </div>
     </div>
   );

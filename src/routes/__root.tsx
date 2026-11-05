@@ -51,12 +51,41 @@ function reloadForNewBuild(): boolean {
   return true;
 }
 
+// Not every error from an old build names a missing file (a page's data can
+// fail too), so on any error ask the server which build it now serves. If it
+// isn't the one this tab is running, reload into it, once per new build.
+const ENTRY_SCRIPT = /<script[^>]+src="(\/assets\/index-[^"]+\.js)"/;
+const RELOADED_BUILD_KEY = "convo_reloaded_build";
+
+async function reloadIfNewBuild(): Promise<boolean> {
+  const current = document.querySelector<HTMLScriptElement>('script[src^="/assets/index-"]')?.getAttribute("src");
+  if (!current) return false;
+  try {
+    const html = await (await fetch("/", { cache: "no-store" })).text();
+    const latest = html.match(ENTRY_SCRIPT)?.[1];
+    if (!latest || latest === current) return false;
+    if (sessionStorage.getItem(RELOADED_BUILD_KEY) === latest) return false;
+    sessionStorage.setItem(RELOADED_BUILD_KEY, latest);
+  } catch {
+    return false;
+  }
+  window.location.reload();
+  return true;
+}
+
 function ErrorComponent({ error }: ErrorComponentProps) {
   console.error(error);
-  const stale = STALE_BUILD.test(String((error as { message?: string })?.message ?? error));
+  const message = String((error as { message?: string })?.message ?? error);
+  const stale = STALE_BUILD.test(message);
   const [reloading, setReloading] = useState(false);
   useEffect(() => {
-    if (stale && reloadForNewBuild()) setReloading(true);
+    if (stale && reloadForNewBuild()) {
+      setReloading(true);
+      return;
+    }
+    let cancelled = false;
+    reloadIfNewBuild().then((reloaded) => { if (reloaded && !cancelled) setReloading(true); });
+    return () => { cancelled = true; };
   }, [stale]);
 
   if (reloading) {
@@ -72,6 +101,8 @@ function ErrorComponent({ error }: ErrorComponentProps) {
         <p className="mt-2 text-sm text-muted-foreground">
           Something went wrong on our end. You can try refreshing or head back home.
         </p>
+        {/* The underlying error, so a screenshot of this page says what failed. */}
+        <p className="mt-3 break-words font-mono text-xs text-muted-foreground/60">{message.slice(0, 200)}</p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => window.location.reload()}

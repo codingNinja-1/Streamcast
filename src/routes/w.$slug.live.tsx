@@ -14,6 +14,7 @@ import { trackWebinarEvent } from "@/lib/pixels";
 import { supabase } from "@/integrations/supabase/client";
 import { useViewerCount } from "@/hooks/use-viewer-count";
 import { simulatedViewerCount, seedFromId } from "@/lib/simulated-viewers";
+import { useReactions, ReactionBar, ReactionFloats } from "@/components/reactions";
 import { priceLine } from "@/lib/webinar-display";
 
 // t: the registrant's personal join token. occ: a shared showing — the Share
@@ -364,6 +365,16 @@ function AttendeeLive() {
     isSessionLive ? videoTime : null,
     seedFromId(webinar?.id),
   );
+  // Reactions belong to one session: the showing for automated webinars, the
+  // current run of a one-off.
+  const w = webinar as any;
+  const reactions = useReactions({
+    webinarId: w?.id,
+    sessionKey: !isSessionLive ? null : w?.is_automated ? (liveOccToPlay?.id ?? null) : (w?.live_started_at ?? null),
+    simulatedViewers: w?.simulated_viewers ?? 0,
+    videoTime: isSessionLive ? videoTime : null,
+    seed: seedFromId(w?.id),
+  });
   // LiveKit attendees still need a join token; simulated live is open.
   const canFetchToken = !!webinar && !isSimulated && !!t;
 
@@ -520,7 +531,9 @@ function AttendeeLive() {
             <JoinGateLiveStage url={data.url} token={data.token} title={data.title ?? title ?? ""} />
           )}
           {webinar && isSessionLive && <HandoutsWidget webinarId={webinar.id} positionSeconds={chatVideoTime} />}
+          {reactions.enabled && <ReactionFloats floats={reactions.floats} />}
         </main>
+        {reactions.enabled && <ReactionBar counts={reactions.counts} onReact={reactions.react} />}
         {showPayButton && payHref && (
           <OfferBar
             title={offer?.pay_offer_title?.trim() || webinar!.title}

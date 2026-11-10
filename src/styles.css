@@ -132,6 +132,15 @@
     0%, 100% { opacity: 1; }
     50% { opacity: 0.55; }
   }
+  /* A reaction emoji rising over the webinar video (components/reactions.tsx). */
+  .reaction-float {
+    animation: reaction-float 2.4s ease-out forwards;
+  }
+  @keyframes reaction-float {
+    0% { opacity: 0; transform: translate(0, 0) scale(0.6); }
+    12% { opacity: 1; transform: translate(0, -24px) scale(1.15); }
+    100% { opacity: 0; transform: translate(var(--drift, 0px), calc(-1 * var(--rise, 240px))) scale(1); }
+  }
 }
 
 /* Rendered Markdown in blog posts (public page and the editor preview). */

@@ -420,7 +420,9 @@ function AttendeeLive() {
     : null;
 
   return (
-    <div className="flex h-[100dvh] flex-col p-2 font-display md:p-5" style={{ background: "var(--gradient-hero)" }}>
+    // Phones: the page scrolls, with the video at its natural 16:9 size and the
+    // reactions, offer and chat stacked under it. Desktop: one fixed screen.
+    <div className="flex min-h-[100dvh] flex-col p-2 font-display md:h-[100dvh] md:p-5" style={{ background: "var(--gradient-hero)" }}>
       <div className="mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col rounded-[28px] border border-border bg-card/40 p-3 shadow-card md:p-5">
       <header className="flex items-center gap-3 px-1 pb-3 md:pb-4">
         <Link
@@ -453,8 +455,8 @@ function AttendeeLive() {
         </div>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-3 md:flex-row md:gap-4">
-        <div className="flex min-h-0 flex-1 flex-col gap-3">
-        <main className="relative min-h-[200px] flex-1 overflow-hidden rounded-2xl border border-border bg-black">
+        <div className="flex min-h-0 flex-col gap-3 md:flex-1">
+        <main className="relative aspect-video w-full shrink-0 overflow-hidden rounded-2xl border border-border bg-black md:aspect-auto md:min-h-[200px] md:flex-1 md:shrink">
           {isLoading && (
             <div className="grid h-full place-items-center text-muted-foreground">
               Joining the webinar…
@@ -533,7 +535,7 @@ function AttendeeLive() {
           {webinar && isSessionLive && <HandoutsWidget webinarId={webinar.id} positionSeconds={chatVideoTime} />}
           {reactions.enabled && <ReactionFloats floats={reactions.floats} />}
         </main>
-        {reactions.enabled && <ReactionBar counts={reactions.counts} onReact={reactions.react} />}
+        {reactions.enabled && <ReactionBar onReact={reactions.react} />}
         {showPayButton && payHref && (
           <OfferBar
             title={offer?.pay_offer_title?.trim() || webinar!.title}
@@ -561,7 +563,7 @@ function AttendeeLive() {
 // The offer under the video, shown once the Pay Now moment arrives.
 function OfferBar({ title, note, label, href, onClick }: { title: string; note: string | null; label: string; href: string; onClick: () => void }) {
   return (
-    <div className="flex items-center gap-4 rounded-2xl border border-border bg-background/70 px-4 py-3 duration-500 animate-in fade-in slide-in-from-bottom-2 md:px-6 md:py-4">
+    <div className="flex shrink-0 items-center gap-4 rounded-2xl border border-border bg-background/70 px-4 py-3 duration-500 animate-in fade-in slide-in-from-bottom-2 md:px-6 md:py-4">
       <div className="min-w-0 flex-1">
         <div className="truncate text-base font-bold tracking-tight md:text-lg">{title}</div>
         {note && <div className="truncate text-sm text-muted-foreground">{priceLine(note)}</div>}

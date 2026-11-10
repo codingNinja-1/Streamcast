@@ -15,11 +15,11 @@ import { Switch } from "@/components/ui/switch";
 import { getBillingOverview } from "@/lib/admin-billing.functions";
 import { getAdminUsers, getReferralAudit } from "@/lib/admin-users.functions";
 import { adminEndWebinarSession, adminDeleteWebinar } from "@/lib/admin-webinars.functions";
+import { getAdminOverview } from "@/lib/admin-overview.functions";
 import { NurtureSettings } from "@/components/nurture-settings";
 import { SmtpSettings } from "@/components/smtp-settings";
 import { HostEmailLog } from "@/components/host-email-log";
 import { retryAllFailedEmails, retrySelectedEmails } from "@/lib/email-retry.functions";
-import { MAX_EMAIL_ATTEMPTS } from "@/lib/email-status";
 import { whatsappLink } from "@/lib/phone";
 import { toast } from "sonner";
 import { PageHeader, StatTile } from "@/components/page-header";
@@ -62,9 +62,14 @@ type SubscriptionAdminRow = {
   created_at: string;
 };
 
+// Support (a read-only sub-admin) sees only these tabs; no money or settings.
+const SUPPORT_TABS = new Set<AdminTab>(["overview", "users", "webinars", "emails"]);
+
 function AdminPage() {
-  const tab: AdminTab = Route.useSearch().tab ?? "overview";
-  const { isAdmin, isLoading: checkingAdmin } = useIsAdmin();
+  const { isAdmin, isSupport, isLoading: checkingAdmin } = useIsAdmin();
+  const isStaff = isAdmin || isSupport;
+  const requestedTab: AdminTab = Route.useSearch().tab ?? "overview";
+  const tab: AdminTab = isAdmin || SUPPORT_TABS.has(requestedTab) ? requestedTab : "overview";
   const appCfg = useAppConfig();
   const qc = useQueryClient();
   const [endingId, setEndingId] = useState<string | null>(null);
@@ -76,10 +81,11 @@ function AdminPage() {
   const fetchBilling = useServerFn(getBillingOverview);
   const fetchUsers = useServerFn(getAdminUsers);
   const fetchReferralAudit = useServerFn(getReferralAudit);
+  const fetchOverview = useServerFn(getAdminOverview);
 
   const { data: users } = useQuery({
     queryKey: ["admin-users"],
-    enabled: isAdmin,
+    enabled: isStaff,
     queryFn: async () => {
       const { data: sess } = await supabase.auth.getSession();
       const accessToken = sess.session?.access_token;
@@ -97,30 +103,6 @@ function AdminPage() {
       const accessToken = sess.session?.access_token;
       if (!accessToken) throw new Error("Not signed in");
       return fetchReferralAudit({ data: { accessToken } });
-    },
-    refetchInterval: 60000,
-  });
-
-  // Automated webinars paused because their host's Pro ended (none before
-  // 20261101120000 is applied, so a failed query just shows none).
-  const { data: pausedIds } = useQuery({
-    queryKey: ["admin-paused-webinars"],
-    enabled: isAdmin,
-    queryFn: async () => {
-      const { data } = await supabase.from("webinars").select("id" as any).not("automation_paused_at" as any, "is", null);
-      return new Set(((data ?? []) as unknown as { id: string }[]).map((w) => w.id));
-    },
-    refetchInterval: 60000,
-  });
-  const { data: subscriptions } = useQuery({
-    queryKey: ["admin-subscriptions"],
-    enabled: isAdmin,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("subscriptions" as any)
-        .select("user_id,status,current_period_end,created_at");
-      if (error) throw error;
-      return (data ?? []) as unknown as SubscriptionAdminRow[];
     },
     refetchInterval: 60000,
   });
@@ -183,6 +165,20 @@ function AdminPage() {
     onSettled: () => setEndingId(null),
   });
 
+  // Admin only (set_support_role checks too).
+  const setSupport = useMutation({
+    mutationFn: async ({ userId, on }: { userId: string; on: boolean }) => {
+      const { error } = await supabase.rpc("set_support_role" as any, { _user_id: userId, _on: on });
+      if (error) throw error;
+      return on;
+    },
+    onSuccess: (on) => {
+      toast.success(on ? "Support access given. They'll see it next time they open the dashboard." : "Support access removed.");
+      qc.invalidateQueries({ queryKey: ["admin-users"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   const deleteWebinar = useMutation({
     mutationFn: async (webinarId: string) => {
       setEndingId(webinarId);
@@ -196,50 +192,20 @@ function AdminPage() {
     onSettled: () => setEndingId(null),
   });
 
+  // Served by a server function so Support, who can't read other hosts'
+  // data directly, sees the same lists.
   const { data, isLoading, error } = useQuery({
     queryKey: ["admin-overview"],
-    enabled: isAdmin,
-    queryFn: async () => {
-      // Each email state is its own query with an exact count: one "latest 500"
-      // list filled up with upcoming reminders and hid every sent and failed email.
-      const jobCols = "id,kind,to_email,send_at,sent_at,error,attempts,webinar_id";
-      const [webinarsRes, profilesRes, registrationsRes, occurrencesRes, pendingRes, sentRes, failedRes] = await Promise.all([
-        supabase.from("webinars").select("id,title,status,host_id,is_automated,scheduled_at,created_at").order("created_at", { ascending: false }),
-        supabase.from("profiles").select("id,display_name,created_at"),
-        supabase.from("registrations").select("id,webinar_id"),
-        supabase.from("webinar_occurrences").select("id,webinar_id,starts_at,status").in("status", ["live", "scheduled"]),
-        // Waiting to send, including ones still being retried.
-        supabase.from("email_jobs").select(jobCols, { count: "exact" }).is("sent_at", null).or(`error.is.null,attempts.lt.${MAX_EMAIL_ATTEMPTS}`).order("send_at", { ascending: true }).limit(200),
-        supabase.from("email_jobs").select(jobCols, { count: "exact" }).not("sent_at", "is", null).order("sent_at", { ascending: false }).limit(200),
-        supabase.from("email_jobs").select(jobCols, { count: "exact" }).is("sent_at", null).not("error", "is", null).gte("attempts", MAX_EMAIL_ATTEMPTS).order("send_at", { ascending: false }).limit(200),
-      ]);
-      if (webinarsRes.error) throw webinarsRes.error;
-      if (profilesRes.error) throw profilesRes.error;
-      if (registrationsRes.error) throw registrationsRes.error;
-      if (occurrencesRes.error) throw occurrencesRes.error;
-      if (pendingRes.error) throw pendingRes.error;
-      if (sentRes.error) throw sentRes.error;
-      if (failedRes.error) throw failedRes.error;
-      return {
-        webinars: (webinarsRes.data ?? []) as WebinarRow[],
-        profiles: profilesRes.data ?? [],
-        registrations: registrationsRes.data ?? [],
-        occurrences: occurrencesRes.data ?? [],
-        emails: {
-          pending: { rows: pendingRes.data ?? [], count: pendingRes.count ?? 0 },
-          sent: { rows: sentRes.data ?? [], count: sentRes.count ?? 0 },
-          failed: { rows: failedRes.data ?? [], count: failedRes.count ?? 0 },
-        },
-      };
-    },
+    enabled: isStaff,
+    queryFn: async () => fetchOverview({ data: { accessToken: await accessToken() } }),
     refetchInterval: 20000,
   });
 
-  if (checkingAdmin || (isAdmin && isLoading)) {
+  if (checkingAdmin || (isStaff && isLoading)) {
     return <div className="grid min-h-[50vh] place-items-center text-muted-foreground">Loading…</div>;
   }
 
-  if (!isAdmin) {
+  if (!isStaff) {
     return (
       <div className="mx-auto max-w-md p-10 text-center">
         <ShieldAlert className="mx-auto mb-3 h-10 w-10 text-muted-foreground" />
@@ -258,7 +224,10 @@ function AdminPage() {
     );
   }
 
-  const { webinars, profiles, registrations, occurrences, emails } = data;
+  const { profiles, registrations, occurrences, emails } = data;
+  const webinars = data.webinars as WebinarRow[];
+  const pausedIds = new Set(data.pausedIds);
+  const subscriptions = data.subscriptions as SubscriptionAdminRow[];
   const nameByHost = new Map(profiles.map((p) => [p.id, p.display_name]));
   const regCountByWebinar = new Map<string, number>();
   for (const r of registrations) regCountByWebinar.set(r.webinar_id, (regCountByWebinar.get(r.webinar_id) ?? 0) + 1);
@@ -328,11 +297,11 @@ function AdminPage() {
 
   return (
     <div className="w-full p-6 md:p-8">
-      <PageHeader eyebrow="PLATFORM" title="Admin" subtitle="Platform-wide view across all hosts." />
+      <PageHeader eyebrow="PLATFORM" title="Admin" subtitle={isAdmin ? "Platform-wide view across all hosts." : "Support view: users, webinars and email delivery across all hosts."} />
 
       <nav className="-mx-6 mb-8 overflow-x-auto border-b border-border px-6 md:mx-0 md:px-0" aria-label="Admin sections">
         <div className="flex min-w-max gap-1">
-          {TABS.map((t) => (
+          {TABS.filter((t) => isAdmin || SUPPORT_TABS.has(t.key)).map((t) => (
             <Link
               key={t.key}
               to="/dashboard/admin"
@@ -342,9 +311,11 @@ function AdminPage() {
               {t.label}
             </Link>
           ))}
-          <Link to="/dashboard/blog" className="-mb-px flex items-center gap-1.5 border-b-2 border-transparent px-3 py-2.5 text-sm text-muted-foreground hover:text-foreground">
-            <Newspaper className="h-3.5 w-3.5" /> Blog
-          </Link>
+          {isAdmin && (
+            <Link to="/dashboard/blog" className="-mb-px flex items-center gap-1.5 border-b-2 border-transparent px-3 py-2.5 text-sm text-muted-foreground hover:text-foreground">
+              <Newspaper className="h-3.5 w-3.5" /> Blog
+            </Link>
+          )}
         </div>
       </nav>
 
@@ -390,9 +361,11 @@ function AdminPage() {
           {/* Weekly trends */}
           <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
             <WeeklyBars title="New signups · last 8 weeks" values={signupWeeks} format={(v) => String(v)} />
-            <div className="mt-5 border-t border-border pt-4">
-              <WeeklyBars title="Revenue · last 8 weeks" values={revenueWeeks} format={(v) => (v ? naira(v) : "₦0")} />
-            </div>
+            {isAdmin && (
+              <div className="mt-5 border-t border-border pt-4">
+                <WeeklyBars title="Revenue · last 8 weeks" values={revenueWeeks} format={(v) => (v ? naira(v) : "₦0")} />
+              </div>
+            )}
           </div>
         </div>
 
@@ -558,16 +531,18 @@ function AdminPage() {
                         <th className="p-3">Plan</th>
                         <th className="p-3">Webinars</th>
                         <th className="p-3">Joined</th>
+                        {isAdmin && <th className="p-3"></th>}
                       </tr>
                     </thead>
                     <tbody>
                       {shown.length === 0 ? (
-                        <tr><td colSpan={6} className="p-4 text-center text-muted-foreground">{users ? "No users." : "Loading…"}</td></tr>
+                        <tr><td colSpan={isAdmin ? 7 : 6} className="p-4 text-center text-muted-foreground">{users ? "No users." : "Loading…"}</td></tr>
                       ) : shown.map((u) => (
                         <tr key={u.id} className="border-b border-border/50 last:border-0">
                           <td className="p-3">
                             <a href={`mailto:${u.email}`} className="text-primary hover:underline">{u.email || "—"}</a>
                             {u.isAdmin && <span className="ml-2 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-500">ADMIN</span>}
+                            {u.isSupport && !u.isAdmin && <span className="ml-2 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-500">SUPPORT</span>}
                           </td>
                           <td className="p-3 text-muted-foreground">{u.displayName || "—"}</td>
                           <td className="whitespace-nowrap p-3">
@@ -587,6 +562,27 @@ function AdminPage() {
                           </td>
                           <td className="p-3 text-muted-foreground">{u.webinarCount}</td>
                           <td className="p-3 text-muted-foreground">{new Date(u.createdAt).toLocaleDateString()}</td>
+                          {isAdmin && (
+                            <td className="whitespace-nowrap p-3 text-right">
+                              {!u.isAdmin && (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="text-xs"
+                                  disabled={setSupport.isPending}
+                                  onClick={() => {
+                                    const who = u.email || u.displayName || "this user";
+                                    const msg = u.isSupport
+                                      ? `Remove Support access from ${who}?`
+                                      : `Make ${who} Support? They'll see Overview, Users (with emails and WhatsApp numbers), the webinar list and email delivery. They can't open webinars, see revenue or change settings.`;
+                                    if (confirm(msg)) setSupport.mutate({ userId: u.id, on: !u.isSupport });
+                                  }}
+                                >
+                                  {u.isSupport ? "Remove Support" : "Make Support"}
+                                </Button>
+                              )}
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -662,7 +658,7 @@ function AdminPage() {
                 return (
                   <tr key={w.id} className="border-b border-border/60 last:border-0">
                     <td className="max-w-[240px] truncate p-3 font-medium">
-                      <Link to="/dashboard/webinars/$id" params={{ id: w.id }} className="hover:underline">{w.title}</Link>
+                      {isAdmin ? <Link to="/dashboard/webinars/$id" params={{ id: w.id }} className="hover:underline">{w.title}</Link> : w.title}
                     </td>
                     <td className="p-3 text-muted-foreground">{nameByHost.get(w.host_id) ?? "—"}</td>
                     <td className="p-3">
@@ -673,7 +669,7 @@ function AdminPage() {
                     <td className="p-3">{regCountByWebinar.get(w.id) ?? 0}</td>
                     <td className="p-3 text-muted-foreground">{new Date(w.created_at).toLocaleDateString()}</td>
                     <td className="p-3 text-right">
-                      <div className="flex items-center justify-end gap-2">
+                      {isAdmin && <div className="flex items-center justify-end gap-2">
                         {(nextOcc?.status === "live" || w.status === "live") && (
                           <Button
                             size="sm"
@@ -699,7 +695,7 @@ function AdminPage() {
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
-                      </div>
+                      </div>}
                     </td>
                   </tr>
                 );
@@ -722,7 +718,7 @@ function AdminPage() {
             <h2 className="flex items-center gap-2 text-lg font-semibold"><Mail className="h-4 w-4" /> Email delivery</h2>
             <p className="text-xs text-muted-foreground">Tap a card to see the emails in that state.</p>
           </div>
-          {emails.failed.count > 0 && (
+          {isAdmin && emails.failed.count > 0 && (
             <div className="flex flex-wrap gap-2">
             {selectedIds.length > 0 && (
               <Button
@@ -770,7 +766,7 @@ function AdminPage() {
           <div className="overflow-hidden rounded-2xl border border-border bg-card/70">
             <div className="border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium uppercase text-muted-foreground">
               {emailFilter} emails ({emails[emailFilter].count}{emails[emailFilter].count > filteredEmails.length ? `, latest ${filteredEmails.length} below` : ""})
-              {emailFilter === "failed" && filteredEmails.length > 0 && <span className="ml-2 normal-case">· Tick emails to retry only those.</span>}
+              {isAdmin && emailFilter === "failed" && filteredEmails.length > 0 && <span className="ml-2 normal-case">· Tick emails to retry only those.</span>}
             </div>
             {filteredEmails.length === 0 ? (
               <div className="p-6 text-center text-sm text-muted-foreground">No {emailFilter} emails.</div>
@@ -779,7 +775,7 @@ function AdminPage() {
             <table className="w-full min-w-[860px] text-sm">
               <thead className="border-b border-border bg-muted/40 text-left text-xs uppercase text-muted-foreground">
                 <tr>
-                  {emailFilter === "failed" && (
+                  {isAdmin && emailFilter === "failed" && (
                     <th className="w-10 p-3">
                       <input
                         type="checkbox"
@@ -801,7 +797,7 @@ function AdminPage() {
               <tbody>
                 {filteredEmails.map((j) => (
                   <tr key={j.id} className={`border-b border-border/60 last:border-0 ${selectedFailed.has(j.id) && emailFilter === "failed" ? "bg-primary/5" : ""}`}>
-                    {emailFilter === "failed" && (
+                    {isAdmin && emailFilter === "failed" && (
                       <td className="p-3">
                         <input
                           type="checkbox"
@@ -833,9 +829,13 @@ function AdminPage() {
           </div>
         )}
 
-        <div className="mt-8"><HostEmailLog /></div>
-        <SmtpSettings />
-        <NurtureSettings />
+        {isAdmin && (
+          <>
+            <div className="mt-8"><HostEmailLog /></div>
+            <SmtpSettings />
+            <NurtureSettings />
+          </>
+        )}
         </>
       )}
 

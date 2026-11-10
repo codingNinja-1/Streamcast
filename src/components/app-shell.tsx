@@ -12,7 +12,7 @@ import { WhatsAppGate } from "@/components/whatsapp-gate";
 
 export function AppShell() {
   const { user, loading } = useAuth();
-  const { isAdmin } = useIsAdmin();
+  const { isAdmin, isSupport } = useIsAdmin();
   const navigate = useNavigate();
   const location = useLocation();
   // Read after mount so the server render and the first client render agree.
@@ -100,7 +100,7 @@ export function AppShell() {
           <NavItem collapsed={!wide} to="/dashboard/billing" icon={<CreditCard className="h-4 w-4" />} label="Billing" />
           <NavItem collapsed={!wide} to="/dashboard/contact" icon={<LifeBuoy className="h-4 w-4" />} label="Contact us" />
           <NavItem collapsed={!wide} to="/blog" icon={<Newspaper className="h-4 w-4" />} label="Blog" />
-          {isAdmin && <NavItem collapsed={!wide} to="/dashboard/admin" icon={<ShieldCheck className="h-4 w-4" />} label="Admin" />}
+          {(isAdmin || isSupport) && <NavItem collapsed={!wide} to="/dashboard/admin" icon={<ShieldCheck className="h-4 w-4" />} label={isAdmin ? "Admin" : "Support"} />}
           {isAdmin && <NavItem collapsed={!wide} to="/dashboard/blog" icon={<SquarePen className="h-4 w-4" />} label="Manage blog" />}
         </nav>
         <div className="flex flex-col gap-1">
@@ -157,7 +157,7 @@ export function AppShell() {
         <MobileNavItem to="/dashboard/emails" icon={<Mail className="h-5 w-5" />} label="Emails" />
         <MobileNavItem to="/dashboard/billing" icon={<CreditCard className="h-5 w-5" />} label="Billing" />
         <MobileNavItem to="/dashboard/contact" icon={<LifeBuoy className="h-5 w-5" />} label="Contact" />
-        {isAdmin && <MobileNavItem to="/dashboard/admin" icon={<ShieldCheck className="h-5 w-5" />} label="Admin" />}
+        {(isAdmin || isSupport) && <MobileNavItem to="/dashboard/admin" icon={<ShieldCheck className="h-5 w-5" />} label={isAdmin ? "Admin" : "Support"} />}
       </nav>
     </div>
   );

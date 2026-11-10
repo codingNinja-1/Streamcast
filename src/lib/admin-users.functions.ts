@@ -18,6 +18,23 @@ export async function assertAdmin(accessToken: string) {
   return userId;
 }
 
+// Admin or Support. For the read-only parts of the admin page Support may see.
+export async function assertStaff(accessToken: string): Promise<{ userId: string; role: "admin" | "support" }> {
+  const supabase = createClient<Database>(
+    process.env.SUPABASE_URL!,
+    process.env.SUPABASE_PUBLISHABLE_KEY!,
+    { global: { headers: { Authorization: `Bearer ${accessToken}` } }, auth: { persistSession: false, autoRefreshToken: false } },
+  );
+  const { data: claims, error } = await supabase.auth.getClaims(accessToken);
+  if (error || !claims?.claims?.sub) throw new Error("Unauthorized");
+  const userId = claims.claims.sub as string;
+  const { data: isAdmin } = await supabaseAdmin.rpc("has_role", { _user_id: userId, _role: "admin" });
+  if (isAdmin) return { userId, role: "admin" };
+  const { data: isSupport } = await supabaseAdmin.rpc("has_role", { _user_id: userId, _role: "support" as any });
+  if (isSupport) return { userId, role: "support" };
+  throw new Error("Not authorized");
+}
+
 export type AdminUser = {
   id: string;
   email: string;
@@ -27,6 +44,7 @@ export type AdminUser = {
   subscriptionFailureReason: string | null;
   periodEnd: string | null;
   isAdmin: boolean;
+  isSupport: boolean;
   webinarCount: number;
   whatsapp: string | null;
   createdAt: string;
@@ -35,10 +53,11 @@ export type AdminUser = {
 // Full user directory for the admin dashboard: every account with its plan
 // (Pro vs free), role, webinar count and join date. Emails come from auth.users
 // (only reachable with the service role), so this must run server-side.
+// Support sees it too, to follow up with users.
 export const getAdminUsers = createServerFn({ method: "POST" })
   .inputValidator(z.object({ accessToken: z.string().min(1) }).parse)
   .handler(async ({ data }): Promise<AdminUser[]> => {
-    await assertAdmin(data.accessToken);
+    await assertStaff(data.accessToken);
 
     // 1. All auth users (paginated).
     const authUsers: { id: string; email: string; displayName: string | null; createdAt: string }[] = [];
@@ -63,12 +82,13 @@ export const getAdminUsers = createServerFn({ method: "POST" })
     const subMap = new Map<string, { status: string; periodEnd: string | null; failureReason: string | null }>();
     for (const s of (subs ?? []) as any[]) subMap.set(s.user_id, { status: s.status, periodEnd: s.current_period_end, failureReason: s.last_failure_reason ?? null });
 
-    // 3. Admin roles.
+    // 3. Staff roles.
     const { data: roles } = await supabaseAdmin
       .from("user_roles" as any)
       .select("user_id,role")
-      .eq("role", "admin");
-    const adminIds = new Set<string>(((roles ?? []) as any[]).map((r) => r.user_id));
+      .in("role", ["admin", "support"]);
+    const adminIds = new Set<string>(((roles ?? []) as any[]).filter((r) => r.role === "admin").map((r) => r.user_id));
+    const supportIds = new Set<string>(((roles ?? []) as any[]).filter((r) => r.role === "support").map((r) => r.user_id));
 
     // 4. Webinar counts per host.
     const { data: wins } = await supabaseAdmin.from("webinars").select("host_id");
@@ -93,6 +113,7 @@ export const getAdminUsers = createServerFn({ method: "POST" })
           subscriptionFailureReason: sub?.failureReason ?? null,
           periodEnd: sub?.periodEnd ?? null,
           isAdmin: adminIds.has(u.id),
+          isSupport: supportIds.has(u.id),
           webinarCount: winCount.get(u.id) ?? 0,
           whatsapp: waMap.get(u.id) ?? null,
           createdAt: u.createdAt,

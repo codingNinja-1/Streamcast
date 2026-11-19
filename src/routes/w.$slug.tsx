@@ -12,6 +12,7 @@ import { isCompleteEmail, INCOMPLETE_EMAIL_MESSAGE } from "@/lib/email-address";
 import { trackWebinarEvent } from "@/lib/pixels";
 import { captureSource, saveSource } from "@/lib/traffic-source";
 import { formatScheduled } from "@/components/webinar-status";
+import { GearSpinner } from "@/components/gear-spinner";
 
 type Webinar = {
   id: string;
@@ -51,6 +52,10 @@ export const Route = createFileRoute("/w/$slug")({
       : [],
   }),
   component: PublicRegistration,
+  // Shown if the webinar takes a moment to load on an in-app navigation.
+  pendingComponent: () => (
+    <div className="grid min-h-screen place-items-center bg-hero"><GearSpinner size={44} /></div>
+  ),
   errorComponent: () => <div className="grid min-h-screen place-items-center text-muted-foreground">Webinar not found.</div>,
   notFoundComponent: () => <div className="grid min-h-screen place-items-center text-muted-foreground">Webinar not found.</div>,
 });
@@ -87,6 +92,9 @@ function RegistrationForm() {
   const [done, setDone] = useState<{ token: string } | null>(null);
   const [occurrences, setOccurrences] = useState<Occurrence[]>([]);
   const [selectedOcc, setSelectedOcc] = useState<string | null>(null);
+  // Recurring webinars fetch their session times after the page arrives; until
+  // then the form shows a turning gear rather than "No upcoming sessions".
+  const [occLoaded, setOccLoaded] = useState(!webinar.is_automated);
 
   // Load occurrences for automated webinars
   useEffect(() => {
@@ -107,7 +115,8 @@ function RegistrationForm() {
       const data = paused ? [] : ((occ as Occurrence[]) ?? []);
       setOccurrences(data);
       if (data.length > 0) setSelectedOcc(data[0].id);
-    })();
+      setOccLoaded(true);
+    })().catch(() => { if (!cancelled) setOccLoaded(true); }); // never leave the gear spinning
     return () => { cancelled = true; };
   }, [webinar.id, webinar.is_automated]);
 
@@ -238,6 +247,10 @@ function RegistrationForm() {
               <div className="text-center">
                 <h2 className="text-xl font-semibold">This webinar has ended</h2>
                 <p className="mt-2 text-sm text-muted-foreground">Registration is closed.</p>
+              </div>
+            ) : !occLoaded ? (
+              <div className="py-16">
+                <GearSpinner size={40} label="Loading the form" />
               </div>
             ) : (
               <>

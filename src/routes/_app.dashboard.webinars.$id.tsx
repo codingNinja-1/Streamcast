@@ -27,6 +27,7 @@ import { emailGaveUp } from "@/lib/email-status";
 import { isMetaPixelId, isTikTokPixelId } from "@/lib/pixels";
 import { taggedLink } from "@/lib/traffic-source";
 import { toast } from "sonner";
+import { GearSpinner, GEAR_SVG_PATH } from "@/components/gear-spinner";
 
 const TABS = ["showings", "room", "comments", "registrants", "emails", "handouts", "promote"] as const;
 type Tab = (typeof TABS)[number];
@@ -1005,7 +1006,12 @@ function EmbedSection({ slug }: { slug: string }) {
   // to the form's real height, which it reports from inside the iframe.
   const height = 410 + (collectPhone ? 66 : 0) + (headline.trim() ? 28 : 0);
   const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const snippet = `<iframe\n  src="${embedUrl}"\n  data-convo-embed\n  width="100%"\n  height="${height}"\n  style="border:none;max-width:440px;display:block;"\n  allowtransparency="true"\n></iframe>\n<script>\nwindow.addEventListener("message", function (e) {\n  if (e.origin !== "${origin}" || !e.data || e.data.type !== "convo:embed-height") return;\n  document.querySelectorAll("iframe[data-convo-embed]").forEach(function (f) {\n    if (f.contentWindow === e.source) f.style.height = e.data.height + "px";\n  });\n});\n</script>`;
+  // A gear turns behind the frame until the form arrives, so a slow load never
+  // shows as a blank box. The form's card covers it once it paints; the script
+  // removes it when the frame loads, and if a page builder strips the script
+  // it fades out on its own after 15s.
+  const gear = `<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="${/^#[0-9a-fA-F]{6}$/.test(accent) ? accent : "#3b82f6"}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="animation:convo-spin 1.4s linear infinite"><path d="${GEAR_SVG_PATH}"/><circle cx="12" cy="12" r="3"/></svg>`;
+  const snippet = `<div style="position:relative;max-width:440px;">\n  <div data-convo-loading style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;animation:convo-fade 0s 15s forwards;">\n    ${gear}\n  </div>\n  <iframe\n    src="${embedUrl}"\n    data-convo-embed\n    width="100%"\n    height="${height}"\n    style="border:none;max-width:440px;display:block;position:relative;"\n    allowtransparency="true"\n  ></iframe>\n</div>\n<style>@keyframes convo-spin{to{transform:rotate(360deg)}}@keyframes convo-fade{to{opacity:0;visibility:hidden}}</style>\n<script>\n(function () {\n  function loaded(f) {\n    var g = f.parentNode && f.parentNode.querySelector("[data-convo-loading]");\n    if (g) g.remove();\n  }\n  document.querySelectorAll("iframe[data-convo-embed]").forEach(function (f) {\n    f.addEventListener("load", function () { loaded(f); });\n  });\n  window.addEventListener("message", function (e) {\n    if (e.origin !== "${origin}" || !e.data || e.data.type !== "convo:embed-height") return;\n    document.querySelectorAll("iframe[data-convo-embed]").forEach(function (f) {\n      if (f.contentWindow === e.source) { f.style.height = e.data.height + "px"; loaded(f); }\n    });\n  });\n})();\n</script>`;
 
   // The live preview resizes the same way the snippet does on a host's page.
   const [previewHeight, setPreviewHeight] = useState<number | null>(null);
@@ -1069,9 +1075,13 @@ function EmbedSection({ slug }: { slug: string }) {
         {/* Live preview */}
         <div>
           <Label className="text-xs">Live preview</Label>
-          <div className="mt-1.5 grid place-items-center rounded-lg border border-border bg-muted/40 p-2" style={{ minHeight: 300 }}>
+          <div className="relative mt-1.5 grid place-items-center rounded-lg border border-border bg-muted/40 p-2" style={{ minHeight: 300 }}>
+            {/* Behind the frame, like the snippet's gear: the form covers it once it loads. */}
+            <div className="pointer-events-none absolute inset-0 grid place-items-center">
+              <GearSpinner color={accent} label="Loading form" />
+            </div>
             <iframe key={embedUrl} src={embedUrl} title="Embed preview" width="100%" height={previewHeight ?? height}
-              style={{ border: "none", maxWidth: 440, display: "block" }} />
+              style={{ border: "none", maxWidth: 440, display: "block", position: "relative" }} />
           </div>
         </div>
       </div>

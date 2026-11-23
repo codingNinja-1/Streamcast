@@ -26,7 +26,8 @@ export function useReactions({
   // The showing's occurrence id, or a one-off's live_started_at; null while
   // nothing is live, which turns reactions off.
   sessionKey: string | null;
-  // Viewers in the room (real + simulated); a bigger room reacts more.
+  // Simulated viewers right now; they drive the automatic reactions, so
+  // none float without them.
   audience: number;
 }) {
   const [floats, setFloats] = useState<Float[]>([]);
@@ -65,7 +66,7 @@ export function useReactions({
     if (!sessionKey) return;
     let timer: ReturnType<typeof setTimeout>;
     const tick = () => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && audienceRef.current > 0) {
         const n = autoBurstSize();
         for (let i = 0; i < n; i++) setTimeout(() => spawn(pickReaction()), i * 120);
       }
@@ -116,7 +117,7 @@ export function ReactionBar({ onReact }: { onReact: (emoji: Reaction) => void })
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
   return (
-    <div className="grid shrink-0 grid-cols-6 gap-2">
+    <div className="grid shrink-0 grid-cols-5 gap-2">
       {REACTIONS.map((emoji, i) => (
         <button
           key={emoji}

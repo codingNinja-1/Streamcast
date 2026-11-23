@@ -360,18 +360,19 @@ function AttendeeLive() {
 
   const viewerCount = useViewerCount(webinar?.id, isSessionLive);
   // Paid simulated-viewer boost layered on top of the real presence count.
-  const displayViewers = viewerCount + simulatedViewerCount(
+  const simulatedNow = simulatedViewerCount(
     (webinar as any)?.simulated_viewers ?? 0,
     isSessionLive ? videoTime : null,
     seedFromId(webinar?.id),
   );
+  const displayViewers = viewerCount + simulatedNow;
   // Reactions belong to one session: the showing for automated webinars, the
   // current run of a one-off.
   const w = webinar as any;
   const reactions = useReactions({
     webinarId: w?.id,
     sessionKey: !isSessionLive ? null : w?.is_automated ? (liveOccToPlay?.id ?? null) : (w?.live_started_at ?? null),
-    audience: displayViewers,
+    audience: simulatedNow,
   });
   // LiveKit attendees still need a join token; simulated live is open.
   const canFetchToken = !!webinar && !isSimulated && !!t;

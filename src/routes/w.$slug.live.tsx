@@ -371,9 +371,7 @@ function AttendeeLive() {
   const reactions = useReactions({
     webinarId: w?.id,
     sessionKey: !isSessionLive ? null : w?.is_automated ? (liveOccToPlay?.id ?? null) : (w?.live_started_at ?? null),
-    simulatedViewers: w?.simulated_viewers ?? 0,
-    videoTime: isSessionLive ? videoTime : null,
-    seed: seedFromId(w?.id),
+    audience: displayViewers,
   });
   // LiveKit attendees still need a join token; simulated live is open.
   const canFetchToken = !!webinar && !isSimulated && !!t;

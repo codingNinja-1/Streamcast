@@ -1,17 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
-import { REACTIONS, simulatedReactionCounts, type Reaction } from "@/lib/simulated-reactions";
+import { REACTIONS, autoBurstSize, nextAutoDelayMs, pickReaction, type Reaction } from "@/lib/simulated-reactions";
 
 // Emoji reactions in the webinar room. A tap floats the emoji over the video
 // for everyone in the room (Realtime broadcast) and is tallied per session in
-// webinar_reactions. Automatic reactions from simulated-reactions.ts float up
-// alongside. No counts are shown, just the emojis.
+// webinar_reactions. A steady stream of automatic reactions
+// (simulated-reactions.ts) floats up alongside while the session is live.
+// No counts are shown, just the emojis.
 
 type Float = { id: number; emoji: string; left: number; drift: number };
 
 const MAX_FLOATS = 30;
-const MAX_AUTO_FLOATS_PER_TICK = 3;
 // A fast tapper can send a handful a second; more than that is dropped here
 // before it reaches the server's own limit.
 const TAP_WINDOW_MS = 2000;
@@ -20,17 +20,14 @@ const MAX_TAPS_PER_WINDOW = 8;
 export function useReactions({
   webinarId,
   sessionKey,
-  simulatedViewers,
-  videoTime,
-  seed,
+  audience,
 }: {
   webinarId: string | undefined;
   // The showing's occurrence id, or a one-off's live_started_at; null while
   // nothing is live, which turns reactions off.
   sessionKey: string | null;
-  simulatedViewers: number;
-  videoTime: number | null;
-  seed: number;
+  // Viewers in the room (real + simulated); a bigger room reacts more.
+  audience: number;
 }) {
   const [floats, setFloats] = useState<Float[]>([]);
   const channelRef = useRef<RealtimeChannel | null>(null);
@@ -59,24 +56,24 @@ export function useReactions({
     return () => { channelRef.current = null; supabase.removeChannel(channel); };
   }, [webinarId, sessionKey, spawn]);
 
-  const auto = useMemo(
-    () => simulatedReactionCounts(simulatedViewers, sessionKey ? videoTime : null, seed),
-    [simulatedViewers, sessionKey, videoTime, seed],
-  );
-
-  // Float the automatic reactions as their counts tick up. The first reading
-  // after joining is skipped, so a latecomer doesn't get a burst of the lot.
-  const prevAuto = useRef<number[] | null>(null);
+  // Automatic reactions: one (or a small burst) after a random gap, for as
+  // long as the session is live. Paused while the tab is hidden so a
+  // background tab doesn't pile them up.
+  const audienceRef = useRef(audience);
+  audienceRef.current = audience;
   useEffect(() => {
-    const prev = prevAuto.current;
-    prevAuto.current = auto;
-    if (!prev) return;
-    let budget = MAX_AUTO_FLOATS_PER_TICK;
-    auto.forEach((n, i) => {
-      for (let k = prev[i]; k < n && budget > 0; k++, budget--) spawn(REACTIONS[i]);
-    });
-  }, [auto, spawn]);
-  useEffect(() => { prevAuto.current = null; }, [sessionKey]);
+    if (!sessionKey) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      if (document.visibilityState === "visible") {
+        const n = autoBurstSize();
+        for (let i = 0; i < n; i++) setTimeout(() => spawn(pickReaction()), i * 120);
+      }
+      timer = setTimeout(tick, nextAutoDelayMs(audienceRef.current));
+    };
+    timer = setTimeout(tick, 1500);
+    return () => clearTimeout(timer);
+  }, [sessionKey, spawn]);
 
   const react = useCallback((emoji: Reaction) => {
     if (!webinarId || !sessionKey) return;

@@ -1,7 +1,7 @@
-// Automatic reactions for the webinar room, layered on top of real taps the
-// same way simulated viewers sit on top of the real viewer count. Pure and
-// deterministic in (viewers, videoTime, seed), so everyone on a showing sees
-// the same counts, and they only ever go up.
+// Automatic reactions for the webinar room: a steady stream of emojis floating
+// over the video while a session is live, on top of the real taps. The stream
+// gets busier as the room fills up. Nothing is counted or stored; it's just
+// what people see.
 
 export const REACTIONS = ["❤️", "👍", "🔥", "👏", "😂", "😮"] as const;
 export type Reaction = (typeof REACTIONS)[number];
@@ -9,17 +9,32 @@ export type Reaction = (typeof REACTIONS)[number];
 // How the automatic reactions split across the emojis.
 const WEIGHTS = [0.32, 0.26, 0.2, 0.12, 0.06, 0.04];
 
-// Counts per emoji (in REACTIONS order) after `videoTimeSec` of the session.
-// A quick burst while people arrive and say hello, then a slow build to about
-// one reaction per two simulated viewers an hour in.
-export function simulatedReactionCounts(
-  viewers: number,
-  videoTimeSec: number | null | undefined,
-  seed: number,
-): number[] {
-  if (!viewers || viewers <= 0 || videoTimeSec == null || videoTimeSec < 0) return WEIGHTS.map(() => 0);
-  const t = videoTimeSec;
-  const total = viewers * (0.12 * (1 - Math.exp(-t / 120)) + 0.5 * (1 - Math.exp(-t / 2400)));
-  // A per-webinar tilt so every room doesn't show the same proportions.
-  return WEIGHTS.map((w, i) => Math.floor(total * w * (1 + 0.15 * Math.sin(seed + i * 1.7))));
+export function pickReaction(): Reaction {
+  let r = Math.random();
+  for (let i = 0; i < WEIGHTS.length; i++) {
+    r -= WEIGHTS[i];
+    if (r <= 0) return REACTIONS[i];
+  }
+  return REACTIONS[0];
+}
+
+// Emojis per second for a room of `audience` viewers: about one every four
+// seconds in an empty room, roughly one a second at 100 viewers, and capped
+// at three a second so a big room doesn't bury the video.
+function ratePerSecond(audience: number) {
+  return Math.min(3, 0.25 + Math.max(0, audience) / 150);
+}
+
+// Milliseconds until the next automatic emoji. Random (exponential) gaps so
+// the stream feels natural rather than metronomic.
+export function nextAutoDelayMs(audience: number) {
+  const mean = 1000 / ratePerSecond(audience);
+  return Math.max(150, -Math.log(1 - Math.random()) * mean);
+}
+
+// How many emojis go up together: usually one, now and then a little burst,
+// as if a few people reacted to the same moment.
+export function autoBurstSize() {
+  const r = Math.random();
+  return r < 0.08 ? 3 + Math.floor(Math.random() * 3) : r < 0.25 ? 2 : 1;
 }

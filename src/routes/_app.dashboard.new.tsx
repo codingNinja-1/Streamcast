@@ -110,6 +110,7 @@ function NewWebinar() {
         };
         xhr.onload = () => (xhr.status < 400 ? resolve() : reject(new Error("Upload failed")));
         xhr.onerror = () => reject(new Error("Upload failed"));
+        if (!uploadUrl) return reject(new Error("Upload failed"));
         xhr.open("PUT", uploadUrl);
         xhr.send(file);
       });

@@ -98,7 +98,6 @@ export function MuxStage({
           streamType="on-demand"
           autoPlay="muted"
           muted
-          controls={false}
           startTime={startSec}
           title={title}
           style={{
@@ -110,7 +109,7 @@ export function MuxStage({
             "--controls": "none",
             "--seek-backward-button": "none",
             "--seek-forward-button": "none",
-          } as React.CSSProperties}
+          }}
           onPlaying={handlePlaying}
           onEnded={handleEnded}
           onTimeUpdate={() => {

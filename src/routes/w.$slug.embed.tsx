@@ -181,7 +181,7 @@ function EmbedForm() {
         _email: email,
         _name: name || undefined,
         _phone: showPhone ? (phoneNum.trim() || undefined) : undefined,
-        _occurrence_id: webinar.is_automated ? selectedOcc : undefined,
+        _occurrence_id: webinar.is_automated ? (selectedOcc ?? undefined) : undefined,
       });
       if (error) throw error;
       const row = Array.isArray(data) ? data[0] : data;

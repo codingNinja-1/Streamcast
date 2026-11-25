@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CornerDownRight, ExternalLink, Copy, Trash2, Users, Radio, Youtube, Save, Pencil, CreditCard, Upload, CheckCircle2, Film, Code2, Sparkles, MessageSquare, Trash, FileText, X, Lock, Target, BarChart3, RotateCw } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import type { TablesUpdate } from "@/integrations/supabase/types";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1743,7 +1744,7 @@ function WebinarDetail() {
         } catch { /* non-fatal — save the URL without touching duration */ }
       }
 
-      const update: Record<string, unknown> = { youtube_url: v };
+      const update: TablesUpdate<"webinars"> = { youtube_url: v };
       if (detectedMin != null) update.duration_min = detectedMin;
       const { error } = await supabase.from("webinars").update(update).eq("id", id);
       if (error) throw error;
@@ -1833,6 +1834,7 @@ function WebinarDetail() {
   }
 
   function exportRegistrationsCsv() {
+    if (!webinar) return;
     if (!isPro) {
       toast.error("Exporting your registrant list is a Pro feature. Upgrade to unlock it.");
       return;

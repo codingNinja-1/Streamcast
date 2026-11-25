@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import type { Json } from "@/integrations/supabase/types";
 import { sendSmtpMail } from "@/lib/smtp";
 
 export function naira(kobo?: number) {
@@ -12,10 +13,10 @@ export function naira(kobo?: number) {
 // budget. Called from the /tick hook.
 export async function runAdminNotifications() {
   const nowIso = new Date().toISOString();
-  await supabaseAdmin.from("notifications" as any).delete().lt("expires_at", nowIso);
+  await supabaseAdmin.from("notifications").delete().lt("expires_at", nowIso);
 
   const { data } = await supabaseAdmin
-    .from("notifications" as any)
+    .from("notifications")
     .select("id,title,body")
     .eq("email_sent", false)
     .is("user_id", null)
@@ -27,7 +28,7 @@ export async function runAdminNotifications() {
   for (const n of list) {
     await notifyAdmins(`🔔 Convo: ${n.title}`, `<p><b>${n.title}</b></p>${n.body ? `<p>${n.body}</p>` : ""}`);
     await supabaseAdmin
-      .from("notifications" as any)
+      .from("notifications")
       .update({ email_sent: true, email_sent_at: new Date().toISOString() })
       .eq("id", n.id);
     emailed++;
@@ -43,12 +44,12 @@ export async function createAdminNotification(opts: {
   userId?: string | null; // recipient — omit/null for admin-wide, set for a personal notification
 }) {
   try {
-    await supabaseAdmin.from("notifications" as any).insert({
+    await supabaseAdmin.from("notifications").insert({
       user_id: opts.userId ?? null,
       type: opts.type,
       title: opts.title,
       body: opts.body ?? null,
-      metadata: opts.metadata ?? null,
+      metadata: (opts.metadata ?? null) as Json,
       email_sent: opts.emailed ?? false,
       email_sent_at: opts.emailed ? new Date().toISOString() : null,
     });
@@ -63,7 +64,7 @@ export async function createAdminNotification(opts: {
 export async function notifyAdmins(subject: string, html: string) {
   try {
     const { data: roles } = await supabaseAdmin
-      .from("user_roles" as any)
+      .from("user_roles")
       .select("user_id")
       .eq("role", "admin");
     const ids = ((roles ?? []) as { user_id: string }[]).map((r) => r.user_id);

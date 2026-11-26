@@ -94,7 +94,22 @@ function sanitizeHex(v: string | undefined, fallback: string): string {
 }
 
 function EmbedForm() {
-  const { webinar, occurrences: initialOccurrences } = Route.useLoaderData();
+  const { webinar: loadedWebinar, occurrences: initialOccurrences } = Route.useLoaderData();
+  // The server-rendered form can come from the edge cache (up to a day stale
+  // while it revalidates), so re-read the webinar once in the browser: a host
+  // who just changed the date sees it on the first visit, not the second.
+  const [webinar, setWebinar] = useState<Webinar>(loadedWebinar);
+  useEffect(() => {
+    setWebinar(loadedWebinar);
+    let cancelled = false;
+    void supabase
+      .from("webinars")
+      .select("id,title,slug,scheduled_at,duration_min,is_automated,timezone,status,live_started_at")
+      .eq("id", loadedWebinar.id)
+      .maybeSingle()
+      .then(({ data }) => { if (!cancelled && data) setWebinar(data as Webinar); });
+    return () => { cancelled = true; };
+  }, [loadedWebinar]);
   const raw = Route.useSearch();
   const theme = raw.theme ?? "light";
   const accent = str(raw.accent, 7);

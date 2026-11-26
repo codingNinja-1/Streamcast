@@ -1,6 +1,6 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check } from "lucide-react";
+import { CalendarDays, Check } from "lucide-react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { isAutomationPaused } from "@/lib/automation-paused";
@@ -168,7 +168,7 @@ function EmbedForm() {
   const hours = Math.floor((diff % 86400000) / 3600000);
   const mins = Math.floor((diff % 3600000) / 60000);
   const secs = Math.floor((diff % 60000) / 1000);
-  const showCountdown = diff > 0 && diff < 7 * 24 * 3600 * 1000;
+  const showCountdown = diff > 0;
 
   async function register(e: React.FormEvent) {
     e.preventDefault();
@@ -265,6 +265,14 @@ function EmbedForm() {
       <div style={{ width: "100%", borderRadius: 16, border: `1px solid ${p.border}`, background: p.bg, padding: sp.card, boxSizing: "border-box" }}>
         {headline?.trim() && (
           <div style={{ marginBottom: 4, fontSize: 17, fontWeight: 700, color: p.text }}>{headline.trim()}</div>
+        )}
+
+        {/* A one-off's date; automated webinars show theirs in the session picker. */}
+        {!webinar.is_automated && !done && !oneOffHasEnded(webinar) && (
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14, fontWeight: 600, color: p.text }}>
+            <CalendarDays style={{ height: 16, width: 16, color: brand, flexShrink: 0 }} />
+            <span suppressHydrationWarning>{fmt(webinar.scheduled_at)}</span>
+          </div>
         )}
 
         {showCountdown && (

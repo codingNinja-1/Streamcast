@@ -4,6 +4,7 @@ import { useState, useRef } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { useIsAdmin } from "@/hooks/use-is-admin";
 import { sendCustomEmail } from "@/lib/custom-email.functions";
 import { sendDueEmailsNow } from "@/lib/email-retry.functions";
 import { EmailLogSections } from "@/components/email-log-sections";
@@ -203,11 +204,32 @@ function draftFromTemplate(t: Template): Draft {
 function SequenceSection() {
   const qc = useQueryClient();
   const { user } = useAuth();
+  const { isAdmin } = useIsAdmin();
+  // Admins can keep extra named sequences and give them to tracked links. "" = the normal sequence.
+  const [seqId, setSeqId] = useState("");
+  const { data: sequences } = useQuery({
+    queryKey: ["email-sequences"],
+    enabled: isAdmin,
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("email_sequences" as any).select("id,name").order("created_at");
+      if (error) throw error;
+      return data as unknown as { id: string; name: string }[];
+    },
+  });
+  const table = seqId ? "email_sequence_steps" : "email_templates";
+  // Rows of the sequence being edited.
+  const scope = <Q extends { eq: (c: string, v: string) => Q }>(q: Q) => (seqId ? q.eq("sequence_id", seqId) : q.eq("host_id", user!.id));
   const cols = "kind,label,subject,body,trigger,offset_seconds,enabled,sort_order,auto_enqueue,is_locked,updated_at";
   const { data: templates, isLoading } = useQuery({
-    queryKey: ["email-templates", user?.id],
+    queryKey: ["email-templates", user?.id, seqId],
     enabled: !!user?.id,
     queryFn: async () => {
+      if (seqId) {
+        const { data, error } = await supabase.from("email_sequence_steps" as any).select(cols).eq("sequence_id", seqId).order("sort_order");
+        if (error) throw error;
+        return data as unknown as Template[];
+      }
       const load = () => supabase.from("email_templates" as any).select(cols).eq("host_id", user!.id).order("sort_order");
       let { data, error } = await load();
       if (error) throw error;
@@ -273,7 +295,7 @@ function SequenceSection() {
                 : valueUnitToSeconds(draft.offsetValue, draft.offsetUnit),
             }),
       };
-      const { error } = await supabase.from("email_templates" as any).update(update).eq("host_id", user!.id).eq("kind", t.kind);
+      const { error } = await scope(supabase.from(table as any).update(update) as any).eq("kind", t.kind);
       if (error) throw error;
       toast.success("Step saved.");
       setEditingKind(null);
@@ -292,8 +314,8 @@ function SequenceSection() {
     try {
       const kind = `custom_${draft.label.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40)}_${Date.now().toString(36)}`;
       const maxSort = templates?.reduce((m, t) => Math.max(m, t.sort_order), 0) ?? 0;
-      const { error } = await supabase.from("email_templates" as any).insert({
-        host_id: user!.id,
+      const { error } = await supabase.from(table as any).insert({
+        ...(seqId ? { sequence_id: seqId } : { host_id: user!.id }),
         kind,
         label: draft.label.trim(),
         subject: draft.subject.trim(),
@@ -318,16 +340,43 @@ function SequenceSection() {
 
   async function remove(t: Template) {
     if (!confirm(`Remove the "${t.label ?? t.kind}" step from the sequence?`)) return;
-    const { error } = await supabase.from("email_templates" as any).delete().eq("host_id", user!.id).eq("kind", t.kind);
+    const { error } = await scope(supabase.from(table as any).delete() as any).eq("kind", t.kind);
     if (error) return toast.error(error.message);
     toast.success("Step removed.");
     qc.invalidateQueries({ queryKey: ["email-templates"] });
   }
 
   async function toggleEnabled(t: Template) {
-    const { error } = await supabase.from("email_templates" as any).update({ enabled: !t.enabled }).eq("host_id", user!.id).eq("kind", t.kind);
+    const { error } = await scope(supabase.from(table as any).update({ enabled: !t.enabled }) as any).eq("kind", t.kind);
     if (error) return toast.error(error.message);
     qc.invalidateQueries({ queryKey: ["email-templates"] });
+  }
+
+  async function newSequence() {
+    const name = prompt("Name for the new sequence (e.g. Facebook warm-up). It starts as a copy of your normal sequence.")?.trim();
+    if (!name) return;
+    const { data, error } = await supabase.rpc("create_email_sequence" as any, { _name: name.slice(0, 80) });
+    if (error) return toast.error(error.message);
+    await qc.invalidateQueries({ queryKey: ["email-sequences"] });
+    setSeqId(data as unknown as string); setEditingKind(null); setAdding(false);
+    toast.success(`"${name}" created. Change its steps below, then pick it for a tracked link on a webinar's Registrants tab.`);
+  }
+  async function renameSequence() {
+    const cur = sequences?.find((x) => x.id === seqId); if (!cur) return;
+    const name = prompt("Rename sequence", cur.name)?.trim();
+    if (!name || name === cur.name) return;
+    const { error } = await supabase.from("email_sequences" as any).update({ name: name.slice(0, 80) }).eq("id", seqId);
+    if (error) return toast.error(error.message);
+    qc.invalidateQueries({ queryKey: ["email-sequences"] });
+  }
+  async function deleteSequence() {
+    const cur = sequences?.find((x) => x.id === seqId); if (!cur) return;
+    if (!confirm(`Delete the "${cur.name}" sequence? Links using it will send the normal emails to new registrants.`)) return;
+    const { error } = await supabase.from("email_sequences" as any).delete().eq("id", seqId);
+    if (error) return toast.error(error.message);
+    setSeqId("");
+    qc.invalidateQueries({ queryKey: ["email-sequences"] });
+    toast.success("Sequence deleted.");
   }
 
   function renderEditForm(t: Template | null) {
@@ -418,8 +467,20 @@ function SequenceSection() {
           <Plus className="mr-1 h-3.5 w-3.5" /> Add step
         </Button>
       </div>
+      {isAdmin && sequences && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 p-2.5">
+          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">Admin</span>
+          <select aria-label="Sequence to edit" value={seqId} onChange={(e) => { setSeqId(e.target.value); setEditingKind(null); setAdding(false); }} className="min-w-0 flex-1 rounded-md border border-input bg-background px-2 py-1.5 text-sm sm:flex-none">
+            <option value="">Normal sequence</option>
+            {sequences.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+          <Button size="sm" variant="outline" onClick={newSequence}><Plus className="mr-1 h-3.5 w-3.5" /> New sequence</Button>
+          {seqId && <Button size="sm" variant="ghost" onClick={renameSequence}>Rename</Button>}
+          {seqId && <Button size="sm" variant="ghost" onClick={deleteSequence}><Trash2 className="h-3.5 w-3.5 text-destructive" /></Button>}
+        </div>
+      )}
       <p className="mb-3 text-xs text-muted-foreground">
-        Every registrant goes through this sequence automatically. Available placeholders:{" "}
+        {seqId ? "Only people who register through a tracked link using this sequence get these emails, instead of the normal ones." : `Every registrant goes through this sequence automatically${isAdmin ? ", unless they came through a tracked link with its own sequence" : ""}.`} Available placeholders:{" "}
         {TEMPLATE_PLACEHOLDERS.map((p) => `{{${p}}}`).join(", ")}.
       </p>
 

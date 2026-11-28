@@ -49,7 +49,36 @@ function resolveTemplate(templates: Record<string, EmailTemplate>, hostId: strin
   );
 }
 
-async function sendOne(job: EmailJob, origin: string, templates: Record<string, EmailTemplate>): Promise<SendResult> {
+type SeqStep = { subject: string; body: string; enabled: boolean };
+// Registrants who came through a tracked link with its own sequence get that
+// sequence's emails. Returns registration id -> (kind -> step) for this batch.
+// Before the database update that adds tracked links, this finds nothing.
+async function loadLinkSequences(regIds: string[]): Promise<Map<string, Map<string, SeqStep>>> {
+  const out = new Map<string, Map<string, SeqStep>>();
+  if (!regIds.length) return out;
+  try {
+    const { data: regs, error } = await supabaseAdmin.from("registrations").select("id,tracked_links(sequence_id)" as "id").in("id", regIds);
+    if (error || !regs) return out;
+    const seqOf = new Map<string, string>();
+    for (const r of regs as unknown as { id: string; tracked_links: { sequence_id: string | null } | null }[]) {
+      if (r.tracked_links?.sequence_id) seqOf.set(r.id, r.tracked_links.sequence_id);
+    }
+    if (!seqOf.size) return out;
+    const { data: steps } = await supabaseAdmin.from("email_sequence_steps" as any).select("sequence_id,kind,subject,body,enabled").in("sequence_id", [...new Set(seqOf.values())]);
+    const bySeq = new Map<string, Map<string, SeqStep>>();
+    for (const s of (steps ?? []) as unknown as ({ sequence_id: string; kind: string } & SeqStep)[]) {
+      const m = bySeq.get(s.sequence_id) ?? new Map<string, SeqStep>();
+      m.set(s.kind, { subject: s.subject, body: s.body, enabled: s.enabled });
+      bySeq.set(s.sequence_id, m);
+    }
+    for (const [reg, seq] of seqOf) out.set(reg, bySeq.get(seq) ?? new Map());
+  } catch (err) {
+    console.warn("[email] couldn't load link sequences:", err);
+  }
+  return out;
+}
+
+async function sendOne(job: EmailJob, origin: string, templates: Record<string, EmailTemplate>, linkSteps?: Map<string, SeqStep>): Promise<SendResult | "skip"> {
   if (!job.to_email) return { ok: false, error: "no recipient" };
 
   const supabase = supabaseAdmin;
@@ -98,7 +127,14 @@ async function sendOne(job: EmailJob, origin: string, templates: Record<string, 
 
   const tz = webinar.timezone || "UTC";
   const whenStr = whenIso ? formatDate(whenIso, tz) : "";
-  const template = resolveTemplate(templates, webinar.host_id, job.kind);
+  // A link sequence replaces the normal emails: use its step, or send nothing
+  // if the sequence doesn't have (or has switched off) this email.
+  let template: EmailTemplate;
+  if (linkSteps) {
+    const step = linkSteps.get(job.kind);
+    if (!step || !step.enabled) return "skip";
+    template = { subject: step.subject, body: step.body };
+  } else template = resolveTemplate(templates, webinar.host_id, job.kind);
 
   // The follow-up (sent when a session ends) links to the replay page instead
   // of the now-dead live room, provided the webinar has a video to replay.
@@ -143,12 +179,18 @@ export async function runEmailDispatcher(origin: string) {
   if (list.length === 0) return { ok: true, processed: 0, results: [] };
 
   const templates = await loadTemplates();
+  const linkSeqs = await loadLinkSequences([...new Set(list.map((j) => j.registration_id).filter((x): x is string => !!x))]);
   // Send the batch in parallel (the pooled SMTP transporter caps real
   // concurrency at 5) so a full batch finishes in a few seconds instead of
   // ~25× sequential sends — which was overrunning the cron's request timeout.
   const results = await Promise.all(
     list.map(async (j) => {
-      const r = await sendOne(j, origin, templates);
+      const r = await sendOne(j, origin, templates, j.registration_id ? linkSeqs.get(j.registration_id) : undefined);
+      if (r === "skip") {
+        // Not part of this registrant's link sequence: drop it instead of sending.
+        await supabase.from("email_jobs").delete().eq("id", j.id).is("sent_at", null);
+        return { id: j.id, ok: true, error: undefined, skipped: true };
+      }
       await supabase.rpc("mark_email_job", { _id: j.id, _ok: r.ok, _error: r.error ?? undefined });
       // Lets SES delivery and bounce reports find this email (ses-events hook).
       if (r.messageId) await supabase.from("email_jobs").update({ provider_message_id: r.messageId } as any).eq("id", j.id);

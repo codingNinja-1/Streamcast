@@ -29,6 +29,7 @@ import { isMetaPixelId, isTikTokPixelId } from "@/lib/pixels";
 import { taggedLink } from "@/lib/traffic-source";
 import { toast } from "sonner";
 import { GearSpinner, GEAR_SVG_PATH } from "@/components/gear-spinner";
+import { TrackedLinksAdmin } from "@/components/tracked-links-admin";
 
 const TABS = ["showings", "room", "comments", "registrants", "emails", "handouts", "promote"] as const;
 type Tab = (typeof TABS)[number];
@@ -2167,6 +2168,9 @@ function WebinarDetail() {
           {tab === "registrants" && (
             <div className="space-y-5">
               <SourcesSection registrations={(registrations ?? []) as RegRow[]} publicUrl={publicUrl} />
+              {isAdmin && webinar.host_id === user?.id && (
+                <TrackedLinksAdmin webinarId={webinar.id} publicUrl={publicUrl} places={LINK_PLACES} registrations={(registrations ?? []) as { tracked_link_id?: string | null }[]} />
+              )}
           {/* Recent registrations */}
           <div className="rounded-2xl border border-border bg-card/70 p-5 shadow-card">
             <div className="mb-4 flex items-center justify-between gap-3">

@@ -3,7 +3,10 @@ import { supabase } from "@/integrations/supabase/client";
 // Where a registrant came from. Captured when they first land on a webinar's
 // registration page or embed form, and saved on their registration.
 
-export type TrafficSource = { source: string; medium: string | null; campaign: string | null; content: string | null };
+export type TrafficSource = { source: string; medium: string | null; campaign: string | null; content: string | null; link?: string | null };
+
+// A saved tracked link's code (?l=...), which can carry its own email sequence.
+const linkCode = (q: URLSearchParams) => { const v = (q.get("l") || "").trim().toLowerCase(); return /^[a-z0-9]{6,16}$/.test(v) ? v : null; };
 
 // Friendly names for the tags and sites hosts actually use.
 const NAMES: Record<string, string> = {
@@ -31,6 +34,10 @@ const clean = (v: string | null, max: number) => (v ? v.trim().slice(0, max) || 
 
 function detect(): TrafficSource {
   const q = new URLSearchParams(window.location.search);
+  return { ...detectSource(q), link: linkCode(q) };
+}
+
+function detectSource(q: URLSearchParams): TrafficSource {
   const medium = clean(q.get("utm_medium"), 80);
   const campaign = clean(q.get("utm_campaign"), 120);
   const content = clean(q.get("utm_content"), 120);
@@ -76,17 +83,20 @@ export async function saveSource(slug: string, joinToken: string) {
     await supabase.rpc("set_registration_source" as any, {
       _join_token: joinToken, _source: src.source, _medium: src.medium, _campaign: src.campaign, _content: src.content,
     });
+    const link = src.link ?? linkCode(new URLSearchParams(window.location.search));
+    if (link) await supabase.rpc("apply_tracked_link" as any, { _join_token: joinToken, _code: link });
   } catch (err) {
     console.warn("[traffic-source]", err);
   }
 }
 
 // Build a tagged registration link for a place the host plans to share it.
-export function taggedLink(baseUrl: string, source: string, medium: string, campaign: string) {
+export function taggedLink(baseUrl: string, source: string, medium: string, campaign: string, code?: string) {
   const u = new URL(baseUrl);
   u.searchParams.set("utm_source", source);
   if (medium) u.searchParams.set("utm_medium", medium);
   const c = campaign.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   if (c) u.searchParams.set("utm_campaign", c);
+  if (code) u.searchParams.set("l", code);
   return u.toString();
 }

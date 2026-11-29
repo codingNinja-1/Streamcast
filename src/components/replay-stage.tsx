@@ -21,7 +21,10 @@ export function ReplayStage({
   }
 
   return (
-    <div className="relative grid h-full place-items-center bg-black" style={{ containerType: "size" }}>
+    // absolute inset-0, not h-full: on phones the replay page's video area only
+    // has a min-height, so h-full resolved to 0 and the size-contained player
+    // collapsed to 0x0 (a black screen).
+    <div className="absolute inset-0 grid place-items-center bg-black" style={{ containerType: "size" }}>
       <div className="relative" style={{ aspectRatio: "16/9", width: "min(100cqw, calc(100cqh * 16 / 9))" }}>
         <MuxPlayer
           ref={playerRef}

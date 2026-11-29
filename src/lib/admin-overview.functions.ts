@@ -8,6 +8,17 @@ import { MAX_EMAIL_ATTEMPTS } from "@/lib/email-status";
 // with the service role so Support (who has no row-level access to other
 // hosts' data) sees the same lists as admins. Registrations come back as ids
 // only: the page just counts them.
+// The database returns at most 1000 rows per request, so read big tables in pages.
+async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>) {
+  const size = 1000, rows: T[] = [];
+  for (let from = 0; ; from += size) {
+    const { data, error } = await page(from, from + size - 1);
+    if (error) return { data: null, error };
+    rows.push(...(data ?? []));
+    if (!data || data.length < size) return { data: rows, error: null };
+  }
+}
+
 export const getAdminOverview = createServerFn({ method: "POST" })
   .inputValidator(z.object({ accessToken: z.string().min(1) }).parse)
   .handler(async ({ data }) => {
@@ -19,8 +30,8 @@ export const getAdminOverview = createServerFn({ method: "POST" })
     const [webinarsRes, profilesRes, registrationsRes, occurrencesRes, pendingRes, sentRes, failedRes, subsRes, pausedRes] = await Promise.all([
       supabaseAdmin.from("webinars").select("id,title,status,host_id,is_automated,scheduled_at,created_at").order("created_at", { ascending: false }),
       supabaseAdmin.from("profiles").select("id,display_name,created_at"),
-      supabaseAdmin.from("registrations").select("id,webinar_id"),
-      supabaseAdmin.from("webinar_occurrences").select("id,webinar_id,starts_at,status").in("status", ["live", "scheduled"]),
+      allRows((from, to) => supabaseAdmin.from("registrations").select("id,webinar_id").order("id").range(from, to)),
+      allRows((from, to) => supabaseAdmin.from("webinar_occurrences").select("id,webinar_id,starts_at,status").in("status", ["live", "scheduled"]).order("starts_at", { ascending: true }).order("id").range(from, to)),
       // Waiting to send, including ones still being retried.
       supabaseAdmin.from("email_jobs").select(jobCols, { count: "exact" }).is("sent_at", null).or(`error.is.null,attempts.lt.${MAX_EMAIL_ATTEMPTS}`).order("send_at", { ascending: true }).limit(200),
       supabaseAdmin.from("email_jobs").select(jobCols, { count: "exact" }).not("sent_at", "is", null).order("sent_at", { ascending: false }).limit(200),

@@ -235,7 +235,8 @@ function AdminPage() {
   const nextOccByWebinar = new Map<string, { id: string; starts_at: string; status: string }>();
   for (const occ of occurrences) {
     const existing = nextOccByWebinar.get(occ.webinar_id);
-    if (!existing || (existing.status !== "live" && occ.status === "live")) {
+    // A live session wins; otherwise the earliest upcoming one (rows aren't guaranteed to arrive in order).
+    if (!existing || (existing.status !== "live" && (occ.status === "live" || occ.starts_at < existing.starts_at))) {
       nextOccByWebinar.set(occ.webinar_id, occ);
     }
   }

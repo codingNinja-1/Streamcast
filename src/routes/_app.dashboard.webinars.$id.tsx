@@ -30,6 +30,7 @@ import { taggedLink } from "@/lib/traffic-source";
 import { toast } from "sonner";
 import { GearSpinner, GEAR_SVG_PATH } from "@/components/gear-spinner";
 import { TrackedLinksAdmin } from "@/components/tracked-links-admin";
+import { AttendanceSection } from "@/components/attendance-section";
 
 const TABS = ["showings", "room", "comments", "registrants", "emails", "handouts", "promote"] as const;
 type Tab = (typeof TABS)[number];
@@ -2167,6 +2168,8 @@ function WebinarDetail() {
 
           {tab === "registrants" && (
             <div className="space-y-5">
+              <AttendanceSection webinarId={webinar.id} slug={webinar.slug} registrations={(registrations ?? []) as any[]} durationMin={webinar.duration_min}
+                offerMin={(webinar as any).pay_button_url ? ((webinar as any).pay_button_auto_minutes ?? null) : null} />
               <SourcesSection registrations={(registrations ?? []) as RegRow[]} publicUrl={publicUrl} />
               {isAdmin && webinar.host_id === user?.id && (
                 <TrackedLinksAdmin webinarId={webinar.id} publicUrl={publicUrl} places={LINK_PLACES} registrations={(registrations ?? []) as { tracked_link_id?: string | null }[]} />

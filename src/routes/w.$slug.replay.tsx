@@ -1,7 +1,8 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useWatchTracking } from "@/hooks/use-watch-tracking";
 import { Video, Lock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { ReplayStage } from "@/components/replay-stage";
@@ -69,6 +70,17 @@ function ReplayPage() {
   const { slug } = Route.useParams();
   const { t } = Route.useSearch();
   const [videoTime, setVideoTime] = useState(0);
+  // Count replay time while the video is actually moving (Mux). The YouTube
+  // embed doesn't report its playhead, so there it counts time on the page.
+  const [moving, setMoving] = useState(false);
+  const posRef = useRef(0), lastPos = useRef(0);
+  posRef.current = videoTime;
+  useEffect(() => {
+    const iv = setInterval(() => { setMoving(posRef.current !== lastPos.current); lastPos.current = posRef.current; }, 3000);
+    return () => clearInterval(iv);
+  }, []);
+  const isMuxReplay = !!webinar.mux_playback_id;
+  useWatchTracking({ joinToken: t, sessionKey: "replay", kind: "replay", active: isMuxReplay ? moving : true, position: videoTime });
   // Host's ad pixels: opening the replay counts as viewing the content.
   useEffect(() => {
     trackWebinarEvent(slug, "ViewContent");

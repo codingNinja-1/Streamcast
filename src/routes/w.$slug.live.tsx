@@ -15,6 +15,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useViewerCount } from "@/hooks/use-viewer-count";
 import { simulatedViewerCount, seedFromId } from "@/lib/simulated-viewers";
 import { useReactions, ReactionBar, ReactionFloats } from "@/components/reactions";
+import { useWatchTracking } from "@/hooks/use-watch-tracking";
 import { priceLine } from "@/lib/webinar-display";
 
 // t: the registrant's personal join token. occ: a shared showing — the Share
@@ -373,6 +374,14 @@ function AttendeeLive() {
     webinarId: w?.id,
     sessionKey: !isSessionLive ? null : w?.is_automated ? (liveOccToPlay?.id ?? null) : (w?.live_started_at ?? null),
     audience: simulatedNow,
+  });
+  // Watch time for the attendance report: same session as the reactions.
+  useWatchTracking({
+    joinToken: t,
+    sessionKey: !isSessionLive ? null : w?.is_automated ? (liveOccToPlay?.id ?? null) : (w?.live_started_at ?? null),
+    kind: "live",
+    active: isSessionLive,
+    position: chatVideoTime ?? (w?.live_started_at ? (Date.now() - new Date(w.live_started_at).getTime()) / 1000 : 0),
   });
   // LiveKit attendees still need a join token; simulated live is open.
   const canFetchToken = !!webinar && !isSimulated && !!t;

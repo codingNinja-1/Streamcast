@@ -1,6 +1,6 @@
 import { createFileRoute, notFound, Link, Outlet, useMatchRoute, useLocation } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { Calendar, Video, Check, Repeat } from "lucide-react";
+import { Calendar, Video, Check, Repeat, ChevronDown } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { isAutomationPaused } from "@/lib/automation-paused";
 import { oneOffHasEnded } from "@/lib/registration-closed";
@@ -14,6 +14,7 @@ import { captureSource, saveSource } from "@/lib/traffic-source";
 import { formatScheduled } from "@/components/webinar-status";
 import { GearSpinner } from "@/components/gear-spinner";
 import { isJit, nextJitSession } from "@/lib/jit-sessions";
+import { COUNTRIES, flag, withCountryCode } from "@/lib/countries";
 
 type Webinar = {
   id: string;
@@ -90,6 +91,8 @@ function RegistrationForm() {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [countryIso, setCountryIso] = useState("NG");
+  const country = COUNTRIES.find((c) => c.iso === countryIso) ?? COUNTRIES[0];
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ token: string } | null>(null);
   const [occurrences, setOccurrences] = useState<Occurrence[]>([]);
@@ -164,7 +167,7 @@ function RegistrationForm() {
         _webinar_id: webinar.id,
         _email: email,
         _name: name || undefined,
-        _phone: phone.trim() || undefined,
+        _phone: withCountryCode(country.code, phone) ?? undefined,
         _occurrence_id: webinar.is_automated ? (selectedOcc ?? undefined) : undefined,
       });
       if (error) throw error;
@@ -299,8 +302,26 @@ function RegistrationForm() {
                     <Input id="r-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="r-phone">Phone / WhatsApp</Label>
-                    <Input id="r-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="e.g. 0803 123 4567" />
+                    <Label htmlFor="r-phone">WhatsApp number</Label>
+                    <div className="flex gap-2">
+                      {/* Shows "🇳🇬 +234"; the real select sits on top, invisible,
+                          so tapping opens the full country list. */}
+                      <div className="relative flex h-10 shrink-0 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-sm">
+                        <span aria-hidden>{flag(country.iso)}</span>
+                        <span>+{country.code}</span>
+                        <ChevronDown aria-hidden className="h-3.5 w-3.5 text-muted-foreground" />
+                        <select
+                          aria-label="Country code"
+                          value={countryIso}
+                          onChange={(e) => setCountryIso(e.target.value)}
+                          className="absolute inset-0 w-full cursor-pointer opacity-0"
+                          style={{ fontSize: 16 }}
+                        >
+                          {COUNTRIES.map((c) => <option key={c.iso} value={c.iso}>{c.name} (+{c.code})</option>)}
+                        </select>
+                      </div>
+                      <Input id="r-phone" type="tel" inputMode="tel" autoComplete="tel-national" className="min-w-0 flex-1" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={country.iso === "NG" ? "0803 123 4567" : "Your number"} />
+                    </div>
                   </div>
                   <Button type="submit" disabled={busy || (webinar.is_automated && (jit ? !selectedOcc : occurrences.length === 0))} className="w-full bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">
                     {busy ? "Registering…" : "Register for free"}

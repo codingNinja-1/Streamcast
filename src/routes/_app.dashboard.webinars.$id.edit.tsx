@@ -283,7 +283,7 @@ function EditWebinar() {
               <div className="space-y-2">
                 <Label>A new session starts every 5 minutes</Label>
                 <p className="text-xs text-muted-foreground">
-                  All day, on the clock (8:50, 8:55, 9:00…). Visitors always see the next session 2–7 minutes away, with a countdown and no times to pick.
+                  All day, on the clock (8:50, 8:55, 9:00…). Visitors always see the next session, at most 5 minutes away, with a countdown and no times to pick.
                 </p>
               </div>
             ) : recType !== "weekly" ? (

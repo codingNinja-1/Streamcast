@@ -98,7 +98,7 @@ function AttendeeLive() {
   });
 
   // For automated webinars, look up the registrant's occurrence via join token
-  const { data: regInfo } = useQuery({
+  const { data: regInfo, isLoading: loadingReg } = useQuery({
     queryKey: ["reg-occ", slug, t],
     enabled: !!webinar?.is_automated && !!t,
     queryFn: async () => {
@@ -149,7 +149,7 @@ function AttendeeLive() {
   // Next upcoming scheduled occurrence — used for the countdown modal.
   // Look back 5 min so a just-started occurrence isn't dropped from the query
   // before liveOccurrence has a chance to pick it up.
-  const { data: nextOccurrence } = useQuery({
+  const { data: nextOccurrence, isLoading: loadingNext } = useQuery({
     queryKey: ["next-occ", webinar?.id],
     enabled: !!webinar?.is_automated && !!webinar?.id,
     queryFn: async () => {
@@ -489,7 +489,9 @@ function AttendeeLive() {
               )}
 
               {/* Countdown modal — overlays when not live */}
-              {!liveOccToPlay && !sessionEnded && !loadingLiveOcc && !resolvingJoined && (
+              {/* Wait for the registrant's session (and the next one) to load: on a slow
+                  phone connection this showed "No upcoming sessions" meanwhile. */}
+              {!liveOccToPlay && !sessionEnded && !loadingLiveOcc && !resolvingJoined && !loadingReg && !loadingNext && (
                 <div className="absolute inset-0 z-30 flex items-center justify-center bg-background/80 backdrop-blur-sm">
                   <div className="mx-4 w-full max-w-sm rounded-2xl border border-border bg-card p-8 text-center shadow-2xl">
                     {awaitOccurrence ? (
@@ -505,6 +507,14 @@ function AttendeeLive() {
                         <p className="mt-5 text-xs text-muted-foreground">
                           You'll be automatically connected when the session begins.
                         </p>
+                      </>
+                    ) : hasOwnOccurrence && regInfo?.status === "ended" ? (
+                      <>
+                        <div className="text-base font-semibold">Your session has ended</div>
+                        <div className="mt-1 text-sm text-muted-foreground">Sign up again to join the next one.</div>
+                        <Link to="/w/$slug" params={{ slug }} className="mt-4 inline-block rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">
+                          Join the next session
+                        </Link>
                       </>
                     ) : (
                       <>

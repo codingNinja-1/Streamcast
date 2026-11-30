@@ -1,7 +1,7 @@
 import { createFileRoute, Link, Outlet, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, CornerDownRight, ExternalLink, Copy, Trash2, Users, Radio, Youtube, Save, Pencil, CreditCard, Upload, CheckCircle2, Film, Code2, Sparkles, MessageSquare, Trash, FileText, X, Lock, Target, BarChart3, RotateCw } from "lucide-react";
+import { ArrowLeft, CornerDownRight, ExternalLink, Copy, Trash2, Users, Radio, Youtube, Save, Pencil, CreditCard, Upload, CheckCircle2, Film, Code2, Sparkles, MessageSquare, Trash, FileText, X, Lock, Target, BarChart3, RotateCw, Eye, EyeOff } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { TablesUpdate } from "@/integrations/supabase/types";
 import { useServerFn } from "@tanstack/react-start";
@@ -1323,7 +1323,7 @@ function NowPlaying({ occ, label, webinarId, durationMin, payMin, payLabel }: { 
 
 // ---------- Comments tab ----------
 
-type ChatRow = { id: number; display_name: string; body: string; created_at: string; user_id: string | null; video_offset_seconds: number | null; reply_to_id: number | null };
+type ChatRow = { id: number; display_name: string; body: string; created_at: string; user_id: string | null; video_offset_seconds: number | null; reply_to_id: number | null; hidden_from_replay?: boolean | null };
 
 // Real attendee comments (not AI chat, not the host) and the host's replies.
 function useComments(webinarId: string, hostId: string) {
@@ -1332,7 +1332,8 @@ function useComments(webinarId: string, hostId: string) {
     queryFn: async () => {
       const { data } = await supabase
         .from("chat_messages")
-        .select("id,display_name,body,created_at,user_id,video_offset_seconds,reply_to_id" as any)
+        // "*": works before and after hidden_from_replay is added.
+        .select("*")
         .eq("webinar_id", webinarId)
         .eq("is_ai" as any, false)
         .order("created_at", { ascending: false })
@@ -1357,7 +1358,7 @@ function UnansweredBadge({ webinarId, hostId }: { webinarId: string; hostId: str
 
 const videoClock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-function CommentsInbox({ webinar, canReply }: { webinar: any; canReply: boolean }) {
+function CommentsInbox({ webinar, canReply, canModerate }: { webinar: any; canReply: boolean; canModerate: boolean }) {
   const qc = useQueryClient();
   const { data, isLoading } = useComments(webinar.id, webinar.host_id);
   const [filter, setFilter] = useState<"unanswered" | "all">("unanswered");
@@ -1366,6 +1367,17 @@ function CommentsInbox({ webinar, canReply }: { webinar: any; canReply: boolean 
   const [sending, setSending] = useState(false);
 
   const list = (data?.comments ?? []).filter((c) => filter === "all" || !data?.replies.has(c.id));
+  const [hiding, setHiding] = useState<number | null>(null);
+
+  // Hidden comments stay here but stop replaying in later showings.
+  async function setHidden(c: ChatRow, hidden: boolean) {
+    setHiding(c.id);
+    const { error } = await supabase.rpc("set_chat_hidden_from_replay" as any, { _message_id: c.id, _hidden: hidden });
+    setHiding(null);
+    if (error) return toast.error(error.message || "Couldn't change that comment.");
+    toast.success(hidden ? "Hidden from replays. It won't show in later showings." : "It shows in replays again.");
+    qc.invalidateQueries({ queryKey: ["comments", webinar.id] });
+  }
 
   async function sendReply(c: ChatRow) {
     const body = draft.trim();
@@ -1434,9 +1446,10 @@ function CommentsInbox({ webinar, canReply }: { webinar: any; canReply: boolean 
                     {c.video_offset_seconds != null ? `AT ${videoClock(c.video_offset_seconds)} · ` : ""}
                     {new Date(c.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: webinar.timezone || "Africa/Lagos" }).toUpperCase()}
                   </span>
-                  {!answers.length && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">Needs reply</span>}
+                  {!answers.length && !c.hidden_from_replay && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">Needs reply</span>}
+                  {c.hidden_from_replay && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"><EyeOff className="h-3 w-3" /> Hidden from replays</span>}
                 </div>
-                <p className="mt-1 whitespace-pre-wrap break-words text-[15px]">{c.body}</p>
+                <p className={`mt-1 whitespace-pre-wrap break-words text-[15px] ${c.hidden_from_replay ? "text-muted-foreground line-through decoration-muted-foreground/40" : ""}`}>{c.body}</p>
                 {answers.map((a) => (
                   <div key={a.id} className="mt-3 flex items-start gap-2 border-l-2 border-amber-400/60 pl-3 text-sm">
                     <CornerDownRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
@@ -1459,11 +1472,21 @@ function CommentsInbox({ webinar, canReply }: { webinar: any; canReply: boolean 
                       <Button size="sm" variant="ghost" onClick={() => { setOpenId(null); setDraft(""); }}>Cancel</Button>
                     </div>
                   </div>
-                ) : (
-                  <button type="button" onClick={() => { setOpenId(c.id); setDraft(""); }} className="mt-2 text-sm font-medium text-primary hover:underline">
-                    {answers.length ? "Reply again" : "Reply"}
-                  </button>
-                ))}
+                ) : null)}
+                {openId !== c.id && (canReply || canModerate) && (
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+                    {canReply && (
+                      <button type="button" onClick={() => { setOpenId(c.id); setDraft(""); }} className="text-sm font-medium text-primary hover:underline">
+                        {answers.length ? "Reply again" : "Reply"}
+                      </button>
+                    )}
+                    {canModerate && (
+                      <button type="button" disabled={hiding === c.id} onClick={() => setHidden(c, !c.hidden_from_replay)} className="inline-flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground disabled:opacity-50">
+                        {c.hidden_from_replay ? <><Eye className="h-3.5 w-3.5" /> Show in replays</> : <><EyeOff className="h-3.5 w-3.5" /> Hide from replays</>}
+                      </button>
+                    )}
+                  </div>
+                )}
               </li>
             );
           })}
@@ -2215,7 +2238,7 @@ function WebinarDetail() {
 
           {tab === "emails" && <EmailsOverview webinarId={webinar.id} />}
 
-          {tab === "comments" && <CommentsInbox webinar={webinar} canReply={webinar.host_id === user?.id} />}
+          {tab === "comments" && <CommentsInbox webinar={webinar} canReply={webinar.host_id === user?.id} canModerate={webinar.host_id === user?.id || !!isAdmin} />}
 
           {tab === "handouts" && <HandoutsSection webinarId={webinar.id} />}
 

@@ -25,6 +25,8 @@ type Message = {
   reaction_delay_seconds?: number | null;
   is_ai?: boolean;
   reply_to_id?: number | null;
+  // The host hid it from later showings (20261130170000_hide_chat_from_replays.sql).
+  hidden_from_replay?: boolean | null;
 };
 
 export function ChatPanel({
@@ -83,7 +85,7 @@ export function ChatPanel({
       for (let from = 0; from < MAX_HISTORY; from += PAGE_SIZE) {
         let query = supabase
           .from("chat_messages")
-          .select("id, display_name, body, created_at, user_id, video_offset_seconds, reaction_delay_seconds, is_ai, reply_to_id")
+          .select("*")
           .eq("webinar_id", webinarId);
         // Video streams load the whole replay chat (revealed by offset below);
         // non-video live streams only need messages since the session started.
@@ -141,11 +143,18 @@ export function ChatPanel({
     const off = m.video_offset_seconds ?? 0;
     return liveIdsRef.current.has(m.id) ? off : off + delayOf(m);
   };
+  // Messages the host hid from replays, and replies to them. Anyone in the
+  // room when it was typed (this session's live ids) still sees it.
+  const hiddenIds = new Set(messages.filter((m) => m.hidden_from_replay).map((m) => m.id));
+  const hiddenFromReplay = (m: Message) =>
+    !liveIdsRef.current.has(m.id) && (hiddenIds.has(m.id) || (m.reply_to_id != null && hiddenIds.has(m.reply_to_id)));
   const visibleMessages = videoTime != null
     ? messages
         .filter((m) =>
-          liveIdsRef.current.has(m.id) ||
-          (m.video_offset_seconds != null && m.video_offset_seconds + delayOf(m) <= videoTime)
+          !hiddenFromReplay(m) && (
+            liveIdsRef.current.has(m.id) ||
+            (m.video_offset_seconds != null && m.video_offset_seconds + delayOf(m) <= videoTime)
+          )
         )
         .sort((a, b) => revealKey(a) - revealKey(b) || a.id - b.id)
     : since

@@ -39,6 +39,7 @@ const search = z.object({
   theme: z.enum(["light", "dark"]).optional().catch(undefined),
   btn: loose,
   headline: loose,
+  countdown: loose, // text above the timer; default "Class starts in"
   phone: loose,    // 1 shows a phone field
 });
 const str = (v: string | number | boolean | undefined, max = 200) => (v === undefined ? undefined : String(v).slice(0, max));
@@ -117,6 +118,7 @@ function EmbedForm() {
   const accent = str(raw.accent, 7);
   const btn = str(raw.btn, 40);
   const headline = str(raw.headline, 120);
+  const countdownLabel = str(raw.countdown, 60)?.trim() || "Class starts in";
   const phone = str(raw.phone, 5);
 
   const p = theme === "dark"
@@ -165,12 +167,20 @@ function EmbedForm() {
   // The server can't know the visitor's locale or time zone, so the first
   // render uses a fixed format; once mounted, times switch to the visitor's own.
   // Times are shown in the webinar's time zone, so say which one ("WAT").
+  // "Today, 5:10 PM WAT" / "Tomorrow, 9:00 AM WAT" / "Wed 2 Dec, 7:00 PM WAT",
+  // in the webinar's time zone.
   function fmt(iso: string) {
     const tz = webinar.timezone || (mounted ? undefined : "UTC");
-    const when = new Intl.DateTimeFormat(mounted ? undefined : "en-GB", {
-      weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
-      timeZone: tz,
-    }).format(new Date(iso));
+    const d = new Date(iso);
+    const day = (x: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(x);
+    const time = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz }).format(d);
+    // Relative words only once mounted: the server copy is cached, so "today" could be stale.
+    const today = mounted ? day(new Date()) : null;
+    const tomorrow = mounted ? day(new Date(Date.now() + 86_400_000)) : null;
+    const date = day(d) === today ? "Today"
+      : day(d) === tomorrow ? "Tomorrow"
+      : new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: tz }).format(d);
+    const when = `${date}, ${time}`;
     return tz ? `${when} ${zoneLabel(tz, iso)}` : when;
   }
 
@@ -329,7 +339,12 @@ function EmbedForm() {
         )}
 
         {showCountdown && (
-          <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
+          <div style={{ marginTop: 12, textAlign: "center", fontSize: 11, fontWeight: 700, letterSpacing: "0.14em", textTransform: "uppercase", color: p.muted }}>
+            {countdownLabel}
+          </div>
+        )}
+        {showCountdown && (
+          <div style={{ marginTop: 6, display: "flex", gap: 8 }}>
             {/* Days only when there are any: short waits get three big boxes. */}
             {[{ v: days, l: "days" }, { v: hours, l: "hours" }, { v: mins, l: "mins" }, { v: secs, l: "secs" }]
               .filter(({ l, v }) => l !== "days" || v > 0)

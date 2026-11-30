@@ -77,7 +77,7 @@ function HostLive() {
   }, [isSimulated, webinar?.id]);
 
   // For automated webinars: get the current live occurrence so we can end it when video finishes
-  const { data: liveOccurrence, isLoading: loadingLiveOcc, isError: liveOccFailed } = useQuery({
+  const { data: liveOccurrence, isError: liveOccFailed } = useQuery({
     queryKey: ["host-live-occ", id, pickedOcc ?? null],
     enabled: !!webinar?.is_automated && !!webinar?.id,
     queryFn: async () => {
@@ -166,15 +166,18 @@ function HostLive() {
   // Reset auto-trigger only when a new live session starts, NOT when host manually hides
   useEffect(() => {
     autoTriggeredRef.current = false;
-  }, [(webinar as any)?.live_started_at]);
+  }, [liveStartedAt]);
 
   useEffect(() => {
     const w = webinar as any;
-    if (!w?.pay_button_auto_minutes || !w?.live_started_at || w?.pay_button_enabled || sessionEnded) {
+    // Counts down from the showing on screen. The webinar-wide live_started_at
+    // is the newest showing to start, so with one every 5 minutes it said
+    // "shows in 44:37" for a showing already 32 minutes in.
+    if (!w?.pay_button_auto_minutes || !liveStartedAt || w?.pay_button_enabled || sessionEnded) {
       setAutoShowIn(null);
       return;
     }
-    const targetMs = new Date(w.live_started_at).getTime() + w.pay_button_auto_minutes * 60000;
+    const targetMs = new Date(liveStartedAt).getTime() + w.pay_button_auto_minutes * 60000;
     const tick = () => {
       const remaining = targetMs - Date.now();
       if (remaining <= 0) {
@@ -193,7 +196,7 @@ function HostLive() {
     const iv = setInterval(tick, 1000);
     return () => clearInterval(iv);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [(webinar as any)?.pay_button_auto_minutes, (webinar as any)?.live_started_at, (webinar as any)?.pay_button_enabled]);
+  }, [(webinar as any)?.pay_button_auto_minutes, liveStartedAt, (webinar as any)?.pay_button_enabled, sessionEnded]);
 
   const { data: tokenData, isLoading: loadingToken, error: tokenError } = useQuery({
     queryKey: ["lk-host", id],
@@ -297,7 +300,10 @@ function HostLive() {
   const w = webinar as any;
   // Still looking for the showing, or the lookup failed (connection dropped):
   // say so, rather than "No showing is running right now".
-  const findingShowing = !!w?.is_automated && isSimulated && liveOccurrence === undefined && (loadingLiveOcc || liveOccFailed);
+  // `undefined` means no answer yet (null means "nothing is live"), so this
+  // also covers the moment the page opens before the lookup has started,
+  // which flashed "No showing is running right now" for a second.
+  const findingShowing = !!w?.is_automated && isSimulated && liveOccurrence === undefined;
   const waitingForShowing = !!w?.is_automated && isSimulated && !liveOccurrence && !findingShowing;
   const onAir = !sessionEnded && !waitingForShowing;
 

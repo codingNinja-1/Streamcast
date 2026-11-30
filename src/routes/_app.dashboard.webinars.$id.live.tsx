@@ -77,23 +77,27 @@ function HostLive() {
   }, [isSimulated, webinar?.id]);
 
   // For automated webinars: get the current live occurrence so we can end it when video finishes
-  const { data: liveOccurrence } = useQuery({
+  const { data: liveOccurrence, isLoading: loadingLiveOcc, isError: liveOccFailed } = useQuery({
     queryKey: ["host-live-occ", id, pickedOcc ?? null],
     enabled: !!webinar?.is_automated && !!webinar?.id,
     queryFn: async () => {
       if (pickedOcc) {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from("webinar_occurrences")
           .select("id,starts_at,ends_at,status")
           .eq("id", pickedOcc)
           .eq("webinar_id", id)
           .maybeSingle();
-        return data?.status === "live" ? { id: data.id, starts_at: data.starts_at, ends_at: data.ends_at } : null;
+        if (error) throw error;
+        if (data?.status === "live") return { id: data.id, starts_at: data.starts_at, ends_at: data.ends_at };
+        // The picked showing has ended (or not started): show what's on now
+        // instead of "Off air" while other showings are running.
       }
-      const { data } = await supabase
+      const { data, error } = await supabase
         .rpc("get_current_live_occurrence", { _webinar_id: id })
         .maybeSingle();
-      return data as { id: string; starts_at: string; ends_at: string | null } | null;
+      if (error) throw error;
+      return (data ?? null) as { id: string; starts_at: string; ends_at: string | null } | null;
     },
     refetchInterval: 15000,
   });
@@ -291,7 +295,10 @@ function HostLive() {
   const error = webinarError || tokenError;
 
   const w = webinar as any;
-  const waitingForShowing = !!w?.is_automated && isSimulated && !liveOccurrence;
+  // Still looking for the showing, or the lookup failed (connection dropped):
+  // say so, rather than "No showing is running right now".
+  const findingShowing = !!w?.is_automated && isSimulated && liveOccurrence === undefined && (loadingLiveOcc || liveOccFailed);
+  const waitingForShowing = !!w?.is_automated && isSimulated && !liveOccurrence && !findingShowing;
   const onAir = !sessionEnded && !waitingForShowing;
 
   return (
@@ -361,6 +368,14 @@ function HostLive() {
           {error && (
             <div className="grid h-full place-items-center text-destructive">
               {(error as Error).message}
+            </div>
+          )}
+          {!isLoading && !error && webinar && findingShowing && (
+            <div className="grid h-full place-items-center p-6 text-center text-muted-foreground">
+              <div>
+                <p className="text-base font-semibold text-foreground">{liveOccFailed ? "Reconnecting…" : "Finding the showing…"}</p>
+                {liveOccFailed && <p className="mt-1 text-sm">Check your internet connection. This page reconnects on its own.</p>}
+              </div>
             </div>
           )}
           {!isLoading && !error && webinar && waitingForShowing && (

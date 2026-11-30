@@ -13,6 +13,7 @@ import { trackWebinarEvent } from "@/lib/pixels";
 import { captureSource, saveSource } from "@/lib/traffic-source";
 import { formatScheduled } from "@/components/webinar-status";
 import { GearSpinner } from "@/components/gear-spinner";
+import { isJit, nextJitSession } from "@/lib/jit-sessions";
 
 type Webinar = {
   id: string;
@@ -26,6 +27,7 @@ type Webinar = {
   is_automated: boolean;
   timezone: string;
   live_started_at: string | null;
+  recurrence: unknown;
 };
 type Occurrence = { id: string; starts_at: string; status: string };
 
@@ -33,7 +35,7 @@ export const Route = createFileRoute("/w/$slug")({
   loader: async ({ params }) => {
     const { data, error } = await supabase
       .from("webinars")
-      .select("id,title,slug,description,scheduled_at,duration_min,cover_url,status,is_automated,timezone,live_started_at")
+      .select("id,title,slug,description,scheduled_at,duration_min,cover_url,status,is_automated,timezone,live_started_at,recurrence")
       .eq("slug", params.slug)
       .neq("status", "draft")
       .maybeSingle();
@@ -95,6 +97,14 @@ function RegistrationForm() {
   // Recurring webinars fetch their session times after the page arrives; until
   // then the form shows a turning gear rather than "No upcoming sessions".
   const [occLoaded, setOccLoaded] = useState(!webinar.is_automated);
+  // "Starts every few minutes": refresh the upcoming sessions every minute.
+  const jit = isJit(webinar);
+  const [occTick, setOccTick] = useState(0);
+  useEffect(() => {
+    if (!jit) return;
+    const iv = setInterval(() => setOccTick((n) => n + 1), 60_000);
+    return () => clearInterval(iv);
+  }, [jit]);
 
   // Load occurrences for automated webinars
   useEffect(() => {
@@ -114,11 +124,11 @@ function RegistrationForm() {
       if (cancelled) return;
       const data = paused ? [] : ((occ as Occurrence[]) ?? []);
       setOccurrences(data);
-      if (data.length > 0) setSelectedOcc(data[0].id);
+      if (data.length > 0 && !jit) setSelectedOcc((cur) => (cur && data.some((o) => o.id === cur) ? cur : data[0].id));
       setOccLoaded(true);
     })().catch(() => { if (!cancelled) setOccLoaded(true); }); // never leave the gear spinning
     return () => { cancelled = true; };
-  }, [webinar.id, webinar.is_automated]);
+  }, [webinar.id, webinar.is_automated, jit, occTick]);
 
   // Live countdown - based on selected occurrence (automated) or scheduled_at (one-off)
   const targetTime = useMemo(() => {
@@ -133,7 +143,12 @@ function RegistrationForm() {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
+  // Always the next session at least 2 minutes away; moves on as time passes.
+  useEffect(() => {
+    if (jit) setSelectedOcc(nextJitSession(occurrences, now)?.id ?? null);
+  }, [jit, now, occurrences]);
   const diff = Math.max(0, targetTime - now);
+  const nextShown = jit ? occurrences.find((o) => o.id === selectedOcc) : occurrences[0];
   const days = Math.floor(diff / 86400000);
   const hours = Math.floor((diff % 86400000) / 3600000);
   const mins = Math.floor((diff % 3600000) / 60000);
@@ -195,7 +210,7 @@ function RegistrationForm() {
               icon={<Calendar className="h-4 w-4" />}
               label={webinar.is_automated ? "Next session" : "When"}
               value={webinar.is_automated
-                ? (occurrences[0] ? fmt(occurrences[0].starts_at) : "TBA")
+                ? (nextShown ? fmt(nextShown.starts_at) : "TBA")
                 : formatScheduled(webinar.scheduled_at)}
             />
           </div>
@@ -257,7 +272,7 @@ function RegistrationForm() {
                 <h2 className="text-xl font-semibold">Save your seat</h2>
                 <p className="mt-1 text-sm text-muted-foreground">It's free. We'll send a reminder email before it starts.</p>
                 <form onSubmit={register} className="mt-5 space-y-4">
-                  {webinar.is_automated && (
+                  {webinar.is_automated && !jit && (
                     <div className="space-y-1.5">
                       <Label>Pick a time</Label>
                       {occurrences.length === 0 ? (
@@ -287,7 +302,7 @@ function RegistrationForm() {
                     <Label htmlFor="r-phone">Phone / WhatsApp</Label>
                     <Input id="r-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="e.g. 0803 123 4567" />
                   </div>
-                  <Button type="submit" disabled={busy || (webinar.is_automated && occurrences.length === 0)} className="w-full bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">
+                  <Button type="submit" disabled={busy || (webinar.is_automated && (jit ? !selectedOcc : occurrences.length === 0))} className="w-full bg-gradient-primary text-primary-foreground shadow-glow hover:opacity-90">
                     {busy ? "Registering…" : "Register for free"}
                   </Button>
                 </form>

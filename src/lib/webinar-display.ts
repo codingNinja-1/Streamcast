@@ -13,6 +13,7 @@ export function scheduleLine(w: any) {
   };
   if (!w.is_automated) return w.scheduled_at ? formatScheduled(w.scheduled_at).toUpperCase() : "NOT SCHEDULED";
   const r = w.recurrence ?? {};
+  if (r.type === "jit") return "STARTS EVERY 5 MIN";
   if ((r.type === "daily" || r.type === "multi") && Array.isArray(r.times)) {
     if (r.times.length === 1) {
       const h = Number(String(r.times[0]).split(":")[0]);

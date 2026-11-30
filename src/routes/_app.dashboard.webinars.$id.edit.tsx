@@ -23,7 +23,7 @@ export const Route = createFileRoute("/_app/dashboard/webinars/$id/edit")({
   component: EditWebinar,
 });
 
-type RecType = "daily" | "multi" | "weekly";
+type RecType = "daily" | "multi" | "weekly" | "jit";
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 function toLocalInput(iso: string) {
@@ -142,13 +142,15 @@ function EditWebinar() {
       if (!(webinar as any)?.mux_playback_id && !hasYoutube) {
         return toast.error("Upload a video or add a valid YouTube URL.");
       }
-      if (recType !== "weekly" && times.length === 0) return toast.error("Add at least one time.");
+      if ((recType === "daily" || recType === "multi") && times.length === 0) return toast.error("Add at least one time.");
       if (recType === "weekly" && weeklySlots.length === 0) return toast.error("Add at least one weekly slot.");
     }
     setBusy(true);
     try {
       const recurrence = isAutomated
-        ? recType === "weekly"
+        ? recType === "jit"
+          ? { type: "jit", every: 5 }
+          : recType === "weekly"
           ? { type: "weekly", slots: weeklySlots }
           : { type: recType, times }
         : null;
@@ -264,20 +266,27 @@ function EditWebinar() {
             <div className="space-y-1.5">
               <Label>Schedule type</Label>
               <div className="flex flex-wrap gap-2">
-                {(["daily", "multi", "weekly"] as RecType[]).map((t) => (
+                {(["jit", "daily", "multi", "weekly"] as RecType[]).map((t) => (
                   <button
                     type="button"
                     key={t}
                     onClick={() => setRecType(t)}
                     className={`rounded-full border px-3 py-1.5 text-sm ${recType === t ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:text-foreground"}`}
                   >
-                    {t === "daily" ? "Daily" : t === "multi" ? "Multiple times/day" : "Weekly"}
+                    {t === "jit" ? "Every 5 minutes" : t === "daily" ? "Daily" : t === "multi" ? "Multiple times/day" : "Weekly"}
                   </button>
                 ))}
               </div>
             </div>
 
-            {recType !== "weekly" ? (
+            {recType === "jit" ? (
+              <div className="space-y-2">
+                <Label>A new session starts every 5 minutes</Label>
+                <p className="text-xs text-muted-foreground">
+                  All day, on the clock (8:50, 8:55, 9:00…). Visitors always see the next session 2–7 minutes away, with a countdown and no times to pick.
+                </p>
+              </div>
+            ) : recType !== "weekly" ? (
               <div className="space-y-2">
                 <Label>Times of day ({tz})</Label>
                 {times.map((t, i) => (

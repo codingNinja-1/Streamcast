@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { isCompleteEmail, INCOMPLETE_EMAIL_MESSAGE } from "@/lib/email-address";
 import { trackWebinarEvent } from "@/lib/pixels";
 import { saveSource } from "@/lib/traffic-source";
+import { isJit, nextJitSession } from "@/lib/jit-sessions";
 
 type Webinar = {
   id: string;
@@ -20,6 +21,7 @@ type Webinar = {
   timezone: string;
   status: string;
   live_started_at: string | null;
+  recurrence: unknown;
 };
 type Occurrence = { id: string; starts_at: string };
 
@@ -46,7 +48,7 @@ export const Route = createFileRoute("/w/$slug/embed")({
   loader: async ({ params }) => {
     const { data, error } = await supabase
       .from("webinars")
-      .select("id,title,slug,scheduled_at,duration_min,is_automated,timezone,status,live_started_at")
+      .select("id,title,slug,scheduled_at,duration_min,is_automated,timezone,status,live_started_at,recurrence")
       .eq("slug", params.slug)
       .neq("status", "draft")
       .maybeSingle();
@@ -104,7 +106,7 @@ function EmbedForm() {
     let cancelled = false;
     void supabase
       .from("webinars")
-      .select("id,title,slug,scheduled_at,duration_min,is_automated,timezone,status,live_started_at")
+      .select("id,title,slug,scheduled_at,duration_min,is_automated,timezone,status,live_started_at,recurrence")
       .eq("id", loadedWebinar.id)
       .maybeSingle()
       .then(({ data }) => { if (!cancelled && data) setWebinar(data as Webinar); });
@@ -131,6 +133,14 @@ function EmbedForm() {
   const [done, setDone] = useState<{ token: string } | null>(null);
   const [occurrences, setOccurrences] = useState<Occurrence[]>(initialOccurrences);
   const [selectedOcc, setSelectedOcc] = useState<string | null>(initialOccurrences[0]?.id ?? null);
+  // "Starts every few minutes": refresh the upcoming sessions every minute.
+  const jit = isJit(webinar);
+  const [occTick, setOccTick] = useState(0);
+  useEffect(() => {
+    if (!jit) return;
+    const iv = setInterval(() => setOccTick((n) => n + 1), 60_000);
+    return () => clearInterval(iv);
+  }, [jit]);
 
   useEffect(() => {
     if (!webinar.is_automated) return;
@@ -148,9 +158,9 @@ function EmbedForm() {
       const list = paused ? [] : ((data as Occurrence[]) ?? []);
       setOccurrences(list);
       // Keep the visitor's choice if it's still upcoming; otherwise pick the next one.
-      setSelectedOcc((cur) => (cur && list.some((o) => o.id === cur) ? cur : list[0]?.id ?? null));
+      if (!jit) setSelectedOcc((cur) => (cur && list.some((o) => o.id === cur) ? cur : list[0]?.id ?? null));
     })();
-  }, [webinar.id, webinar.is_automated]);
+  }, [webinar.id, webinar.is_automated, jit, occTick]);
 
   // The server can't know the visitor's locale or time zone, so the first
   // render uses a fixed format; once mounted, times switch to the visitor's own.
@@ -177,6 +187,10 @@ function EmbedForm() {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
+  // Always the next session at least 2 minutes away; moves on as time passes.
+  useEffect(() => {
+    if (jit && now !== null) setSelectedOcc(nextJitSession(occurrences, now)?.id ?? null);
+  }, [jit, now, occurrences]);
   const mounted = now !== null;
   const diff = mounted ? Math.max(0, targetTime - now) : 0;
   const days = Math.floor(diff / 86400000);
@@ -184,6 +198,7 @@ function EmbedForm() {
   const mins = Math.floor((diff % 3600000) / 60000);
   const secs = Math.floor((diff % 60000) / 1000);
   const showCountdown = diff > 0;
+  const jitShown = jit ? occurrences.find((o) => o.id === selectedOcc) : undefined;
 
   async function register(e: React.FormEvent) {
     e.preventDefault();
@@ -282,11 +297,12 @@ function EmbedForm() {
           <div style={{ marginBottom: 4, fontSize: 17, fontWeight: 700, color: p.text }}>{headline.trim()}</div>
         )}
 
-        {/* A one-off's date; automated webinars show theirs in the session picker. */}
-        {!webinar.is_automated && !done && !oneOffHasEnded(webinar) && (
+        {/* A one-off's date, or the next every-few-minutes session; other
+            automated webinars show theirs in the session picker. */}
+        {(jit ? !!jitShown : !webinar.is_automated) && !done && !oneOffHasEnded(webinar) && (
           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 14, fontWeight: 600, color: p.text }}>
             <CalendarDays style={{ height: 16, width: 16, color: brand, flexShrink: 0 }} />
-            <span suppressHydrationWarning>{fmt(webinar.scheduled_at)}</span>
+            <span suppressHydrationWarning>{fmt(jit ? jitShown!.starts_at : webinar.scheduled_at)}</span>
           </div>
         )}
 
@@ -322,7 +338,7 @@ function EmbedForm() {
           </div>
         ) : (
           <form onSubmit={register} style={{ display: "flex", flexDirection: "column", gap: sp.gap }}>
-            {webinar.is_automated && (
+            {webinar.is_automated && !jit && (
               <div>
                 <label style={labelStyle}>Pick a session</label>
                 {occurrences.length === 0 ? (
@@ -348,7 +364,7 @@ function EmbedForm() {
                 <input id="em-phone" type="tel" style={inputStyle} value={phoneNum} onChange={(e) => setPhoneNum(e.target.value)} placeholder="e.g. 0803 123 4567" />
               </div>
             )}
-            <button type="submit" disabled={busy || (webinar.is_automated && occurrences.length === 0)}
+            <button type="submit" disabled={busy || (webinar.is_automated && (jit ? !selectedOcc : occurrences.length === 0))}
               style={{ height: sp.button, width: "100%", borderRadius: 8, border: "none", background: brand, color: "#fff", fontSize: 15, fontWeight: 600, cursor: busy ? "default" : "pointer", opacity: busy ? 0.7 : 1 }}>
               {busy ? "Registering…" : buttonLabel}
             </button>

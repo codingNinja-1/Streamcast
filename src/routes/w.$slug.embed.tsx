@@ -1,6 +1,6 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, Check } from "lucide-react";
+import { CalendarDays, Check, ChevronDown } from "lucide-react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { isAutomationPaused } from "@/lib/automation-paused";
@@ -10,6 +10,7 @@ import { isCompleteEmail, INCOMPLETE_EMAIL_MESSAGE } from "@/lib/email-address";
 import { trackWebinarEvent } from "@/lib/pixels";
 import { saveSource } from "@/lib/traffic-source";
 import { isJit, nextJitSession } from "@/lib/jit-sessions";
+import { COUNTRIES, flag, withCountryCode } from "@/lib/countries";
 
 type Webinar = {
   id: string;
@@ -40,6 +41,7 @@ const search = z.object({
   btn: loose,
   headline: loose,
   countdown: loose, // text above the timer; default "Class starts in"
+  country: loose,   // default calling-code country for the phone field, e.g. GH
   phone: loose,    // 1 shows a phone field
 });
 const str = (v: string | number | boolean | undefined, max = 200) => (v === undefined ? undefined : String(v).slice(0, max));
@@ -131,6 +133,11 @@ function EmbedForm() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phoneNum, setPhoneNum] = useState("");
+  const [countryIso, setCountryIso] = useState(() => {
+    const want = str(raw.country, 2)?.toUpperCase();
+    return COUNTRIES.some((c) => c.iso === want) ? want! : "NG";
+  });
+  const country = COUNTRIES.find((c) => c.iso === countryIso) ?? COUNTRIES[0];
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ token: string } | null>(null);
   const [occurrences, setOccurrences] = useState<Occurrence[]>(initialOccurrences);
@@ -236,7 +243,7 @@ function EmbedForm() {
         _webinar_id: webinar.id,
         _email: email,
         _name: name || undefined,
-        _phone: showPhone ? (phoneNum.trim() || undefined) : undefined,
+        _phone: showPhone ? (withCountryCode(country.code, phoneNum) ?? undefined) : undefined,
         _occurrence_id: webinar.is_automated ? (selectedOcc ?? undefined) : undefined,
       });
       if (error) throw error;
@@ -400,8 +407,25 @@ function EmbedForm() {
             </div>
             {showPhone && (
               <div>
-                <label style={labelStyle} htmlFor="em-phone">Phone / WhatsApp</label>
-                <input id="em-phone" type="tel" style={inputStyle} value={phoneNum} onChange={(e) => setPhoneNum(e.target.value)} placeholder="e.g. 0803 123 4567" />
+                <label style={labelStyle} htmlFor="em-phone">WhatsApp number</label>
+                <div style={{ display: "flex", gap: 8 }}>
+                  {/* Shows "🇳🇬 +234"; the real select sits on top, invisible, so
+                      tapping opens the full country list. */}
+                  <div style={{ ...inputStyle, position: "relative", width: "auto", flexShrink: 0, display: "flex", alignItems: "center", gap: 6, paddingRight: 8 }}>
+                    <span aria-hidden>{flag(country.iso)}</span>
+                    <span>+{country.code}</span>
+                    <ChevronDown aria-hidden style={{ height: 14, width: 14, color: p.muted }} />
+                    <select
+                      aria-label="Country code"
+                      value={countryIso}
+                      onChange={(e) => setCountryIso(e.target.value)}
+                      style={{ position: "absolute", inset: 0, opacity: 0, width: "100%", cursor: "pointer", fontSize: 16 }}
+                    >
+                      {COUNTRIES.map((c) => <option key={c.iso} value={c.iso}>{c.name} (+{c.code})</option>)}
+                    </select>
+                  </div>
+                  <input id="em-phone" type="tel" inputMode="tel" autoComplete="tel-national" style={{ ...inputStyle, flex: 1, minWidth: 0 }} value={phoneNum} onChange={(e) => setPhoneNum(e.target.value)} placeholder={country.iso === "NG" ? "0803 123 4567" : "Your number"} />
+                </div>
               </div>
             )}
             <button type="submit" disabled={busy || (webinar.is_automated && (jit ? !selectedOcc : occurrences.length === 0))}

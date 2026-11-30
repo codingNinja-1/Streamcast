@@ -164,11 +164,14 @@ function EmbedForm() {
 
   // The server can't know the visitor's locale or time zone, so the first
   // render uses a fixed format; once mounted, times switch to the visitor's own.
+  // Times are shown in the webinar's time zone, so say which one ("WAT").
   function fmt(iso: string) {
-    return new Intl.DateTimeFormat(mounted ? undefined : "en-GB", {
+    const tz = webinar.timezone || (mounted ? undefined : "UTC");
+    const when = new Intl.DateTimeFormat(mounted ? undefined : "en-GB", {
       weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
-      timeZone: webinar.timezone || (mounted ? undefined : "UTC"),
+      timeZone: tz,
     }).format(new Date(iso));
+    return tz ? `${when} ${zoneLabel(tz, iso)}` : when;
   }
 
   const targetTime = useMemo(() => {
@@ -326,13 +329,16 @@ function EmbedForm() {
         )}
 
         {showCountdown && (
-          <div style={{ marginTop: 8, display: "flex", gap: 6 }}>
-            {[{ v: days, l: "d" }, { v: hours, l: "h" }, { v: mins, l: "m" }, { v: secs, l: "s" }].map(({ v, l }) => (
-              <div key={l} style={{ flex: 1, display: "flex", alignItems: "baseline", justifyContent: "center", gap: 2, borderRadius: 6, border: `1px solid ${p.border}`, background: p.box, padding: "6px 0" }}>
-                <span style={{ fontSize: 14, fontWeight: 600, color: p.text }}>{String(v).padStart(2, "0")}</span>
-                <span style={{ fontSize: 10, color: p.muted }}>{l}</span>
-              </div>
-            ))}
+          <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
+            {/* Days only when there are any: short waits get three big boxes. */}
+            {[{ v: days, l: "days" }, { v: hours, l: "hours" }, { v: mins, l: "mins" }, { v: secs, l: "secs" }]
+              .filter(({ l, v }) => l !== "days" || v > 0)
+              .map(({ v, l }) => (
+                <div key={l} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", borderRadius: 10, border: `1px solid ${p.border}`, background: p.box, padding: compact ? "8px 0 6px" : "12px 0 8px" }}>
+                  <span style={{ fontSize: compact ? 24 : 30, lineHeight: 1.1, fontWeight: 700, color: p.text, fontVariantNumeric: "tabular-nums" }}>{String(v).padStart(2, "0")}</span>
+                  <span style={{ marginTop: 4, fontSize: 10, fontWeight: 600, letterSpacing: "0.08em", textTransform: "uppercase", color: p.muted }}>{l}</span>
+                </div>
+              ))}
           </div>
         )}
 
@@ -396,4 +402,14 @@ function EmbedForm() {
       </div>
     </div>
   );
+}
+
+// "WAT" for Lagos (browsers often say "GMT+1"); otherwise the browser's short name.
+function zoneLabel(tz: string, iso: string) {
+  if (tz === "Africa/Lagos") return "WAT";
+  try {
+    return new Intl.DateTimeFormat("en", { timeZone: tz, timeZoneName: "short" }).formatToParts(new Date(iso)).find((x) => x.type === "timeZoneName")?.value ?? tz;
+  } catch {
+    return tz;
+  }
 }

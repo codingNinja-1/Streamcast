@@ -5,9 +5,11 @@
 export type Cue = { start: number; end: number; text: string };
 export type Sentence = { start: number; end: number; text: string };
 
-// A run of speech with no full stop still gets cut here, so one long ramble
-// can't swallow a whole minute of video.
-const MAX_SENTENCE_SECONDS = 20;
+// A run of speech with no full stop still gets cut here. Captions often have
+// long unpunctuated stretches; at 20s those got one reply every ~22s and the
+// chat felt dead. 6s keeps a reply every few seconds (one every ~8s even in
+// the Ghostwriting intro, which had none of its full stops transcribed).
+const MAX_SENTENCE_SECONDS = 6;
 
 // "Okay?" or "Right." on its own isn't worth a reply; it joins the next sentence.
 const MIN_WORDS = 3;

@@ -204,6 +204,19 @@ function EmbedForm() {
     e.preventDefault();
     if (webinar.is_automated && !selectedOcc) return toast.error("Please pick a session.");
     if (!isCompleteEmail(email)) return toast.error(INCOMPLETE_EMAIL_MESSAGE);
+    // Open the webinar room (countdown, then the session) in a new tab. The tab
+    // has to open now, during the tap: browsers block tabs opened after the
+    // registration request returns. It's pointed at the room once that's done,
+    // and closed if registration fails. If it's blocked anyway, the "Open
+    // webinar room" button below still works.
+    let roomTab: Window | null = null;
+    try {
+      roomTab = window.open("", "_blank");
+      if (roomTab) {
+        roomTab.document.title = webinar.title;
+        roomTab.document.body.innerHTML = '<p style="font:16px system-ui,sans-serif;text-align:center;margin-top:40vh;color:#555">Taking you to your webinar room…</p>';
+      }
+    } catch { roomTab = null; }
     setBusy(true);
     try {
       const { data, error } = await supabase.rpc("register_for_webinar", {
@@ -217,6 +230,10 @@ function EmbedForm() {
       const row = Array.isArray(data) ? data[0] : data;
       if (!row?.join_token) throw new Error("Registration failed");
       setDone({ token: row.join_token });
+      if (roomTab) {
+        roomTab.opener = null;
+        roomTab.location.href = `${window.location.origin}/w/${webinar.slug}/live?t=${row.join_token}`;
+      }
       void saveSource(webinar.slug, row.join_token);
       trackWebinarEvent(webinar.slug, "Lead", { content_name: webinar.title });
       window.parent?.postMessage(
@@ -224,6 +241,8 @@ function EmbedForm() {
         "*",
       );
     } catch (err) {
+      roomTab?.close();
+      roomTab = null;
       // Supabase errors are plain objects, not Error instances; show their message.
       toast.error((err as { message?: string } | null)?.message || "Could not register");
     } finally {

@@ -98,7 +98,7 @@ function AttendeeLive() {
   });
 
   // For automated webinars, look up the registrant's occurrence via join token
-  const { data: regInfo, isLoading: loadingReg } = useQuery({
+  const { data: regInfo, isLoading: loadingReg, isError: regFailed } = useQuery({
     queryKey: ["reg-occ", slug, t],
     enabled: !!webinar?.is_automated && !!t,
     queryFn: async () => {
@@ -113,7 +113,7 @@ function AttendeeLive() {
   const qc = useQueryClient();
 
   // Currently live occurrence (any attendee can use this)
-  const { data: liveOccurrence, isLoading: loadingLiveOcc } = useQuery({
+  const { data: liveOccurrence, isLoading: loadingLiveOcc, isError: liveOccFailed } = useQuery({
     queryKey: ["live-occ-anon", webinar?.id],
     enabled: !!webinar?.is_automated && !!webinar?.id,
     queryFn: async () => {
@@ -149,7 +149,7 @@ function AttendeeLive() {
   // Next upcoming scheduled occurrence — used for the countdown modal.
   // Look back 5 min so a just-started occurrence isn't dropped from the query
   // before liveOccurrence has a chance to pick it up.
-  const { data: nextOccurrence, isLoading: loadingNext } = useQuery({
+  const { data: nextOccurrence, isLoading: loadingNext, isError: nextFailed } = useQuery({
     queryKey: ["next-occ", webinar?.id],
     enabled: !!webinar?.is_automated && !!webinar?.id,
     queryFn: async () => {
@@ -398,7 +398,13 @@ function AttendeeLive() {
     retry: false,
   });
 
-  const error = webinarError || tokenError;
+  // A failed background refresh (phone or Wi-Fi dropping for a moment) keeps
+  // the data already loaded: only an error with nothing to show replaces the
+  // room, and then in plain words rather than Safari's "TypeError: Load failed".
+  const error = (webinarError && !webinar ? webinarError : null) || tokenError;
+  const isNetworkError = !!error && /load failed|failed to fetch|networkerror|network request failed/i.test((error as Error).message);
+  // The session lookups failed (offline) and there's nothing loaded yet.
+  const offline = (regFailed && regInfo === undefined) || (nextFailed && nextOccurrence === undefined) || (liveOccFailed && liveOccurrence === undefined);
   if (error) {
     const msg = (error as Error).message;
     if (msg.includes("Invalid")) throw notFound();
@@ -475,9 +481,18 @@ function AttendeeLive() {
             </div>
           )}
           {error && (
-            <div className="grid h-full place-items-center text-destructive">
-              {(error as Error).message}
-            </div>
+            isNetworkError ? (
+              <div className="grid h-full place-items-center p-6 text-center text-muted-foreground">
+                <div>
+                  <div className="text-base font-semibold text-foreground">Can't reach the webinar</div>
+                  <div className="mt-1 text-sm">Check your internet connection. This page reconnects on its own.</div>
+                </div>
+              </div>
+            ) : (
+              <div className="grid h-full place-items-center text-destructive">
+                {(error as Error).message}
+              </div>
+            )
           )}
           {/* Automated webinar — video plays when a live occurrence exists */}
           {!isLoading && !error && webinar?.is_automated && (
@@ -511,6 +526,11 @@ function AttendeeLive() {
                         <p className="mt-5 text-xs text-muted-foreground">
                           You'll be automatically connected when the session begins.
                         </p>
+                      </>
+                    ) : offline ? (
+                      <>
+                        <div className="text-base font-semibold">Reconnecting…</div>
+                        <div className="mt-1 text-sm text-muted-foreground">Check your internet connection. This page reconnects on its own.</div>
                       </>
                     ) : hasOwnOccurrence && regInfo?.status === "ended" ? (
                       <>

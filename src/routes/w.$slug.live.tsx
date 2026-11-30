@@ -354,10 +354,14 @@ function AttendeeLive() {
   // flip the enabled flag.
   const payAutoMinutes = (webinar as any)?.pay_button_auto_minutes as number | null | undefined;
   const payAutoReached = payAutoMinutes != null && videoTime != null && videoTime >= payAutoMinutes * 60;
+  // Automated webinars with an auto-show time go by each viewer's own point in
+  // the video only. Showings overlap (one every 5 minutes), so the webinar-wide
+  // "show now" switch put the offer in front of people a few minutes in.
+  const payByOwnTimeOnly = !!webinar?.is_automated && payAutoMinutes != null;
   const showPayButton =
     isSessionLive &&
     !!(webinar as any)?.pay_button_url &&
-    (!!(webinar as any)?.pay_button_enabled || payAutoReached);
+    (payAutoReached || (!payByOwnTimeOnly && !!(webinar as any)?.pay_button_enabled));
 
   const viewerCount = useViewerCount(webinar?.id, isSessionLive);
   // Paid simulated-viewer boost layered on top of the real presence count.

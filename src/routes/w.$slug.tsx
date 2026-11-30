@@ -15,6 +15,7 @@ import { formatScheduled } from "@/components/webinar-status";
 import { GearSpinner } from "@/components/gear-spinner";
 import { isJit, nextJitSession } from "@/lib/jit-sessions";
 import { COUNTRIES, flag, withCountryCode } from "@/lib/countries";
+import { formatSessionTime } from "@/lib/session-time";
 
 type Webinar = {
   id: string;
@@ -97,6 +98,9 @@ function RegistrationForm() {
   const [done, setDone] = useState<{ token: string } | null>(null);
   const [occurrences, setOccurrences] = useState<Occurrence[]>([]);
   const [selectedOcc, setSelectedOcc] = useState<string | null>(null);
+  // "Today"/"Tomorrow" only after mount: the server copy is cached.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   // Recurring webinars fetch their session times after the page arrives; until
   // then the form shows a turning gear rather than "No upcoming sessions".
   const [occLoaded, setOccLoaded] = useState(!webinar.is_automated);
@@ -184,16 +188,8 @@ function RegistrationForm() {
     }
   }
 
-  function fmt(iso: string) {
-    return new Intl.DateTimeFormat(undefined, {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      timeZone: webinar.timezone || undefined,
-    }).format(new Date(iso));
-  }
+  // "Today, 5:35 PM WAT" in the webinar's time zone, like the embed.
+  const fmt = (iso: string) => formatSessionTime(iso, webinar.timezone, mounted);
 
   return (
     <div className="min-h-screen bg-hero">
@@ -287,7 +283,7 @@ function RegistrationForm() {
                           onChange={(e) => setSelectedOcc(e.target.value)}
                         >
                           {occurrences.map((o) => (
-                            <option key={o.id} value={o.id}>{fmt(o.starts_at)}</option>
+                            <option key={o.id} value={o.id} suppressHydrationWarning>{fmt(o.starts_at)}</option>
                           ))}
                         </select>
                       )}

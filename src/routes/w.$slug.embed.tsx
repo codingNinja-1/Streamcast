@@ -11,6 +11,7 @@ import { trackWebinarEvent } from "@/lib/pixels";
 import { saveSource } from "@/lib/traffic-source";
 import { isJit, nextJitSession } from "@/lib/jit-sessions";
 import { COUNTRIES, flag, withCountryCode } from "@/lib/countries";
+import { formatSessionTime } from "@/lib/session-time";
 
 type Webinar = {
   id: string;
@@ -173,23 +174,8 @@ function EmbedForm() {
 
   // The server can't know the visitor's locale or time zone, so the first
   // render uses a fixed format; once mounted, times switch to the visitor's own.
-  // Times are shown in the webinar's time zone, so say which one ("WAT").
-  // "Today, 5:10 PM WAT" / "Tomorrow, 9:00 AM WAT" / "Wed 2 Dec, 7:00 PM WAT",
-  // in the webinar's time zone.
-  function fmt(iso: string) {
-    const tz = webinar.timezone || (mounted ? undefined : "UTC");
-    const d = new Date(iso);
-    const day = (x: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(x);
-    const time = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz }).format(d);
-    // Relative words only once mounted: the server copy is cached, so "today" could be stale.
-    const today = mounted ? day(new Date()) : null;
-    const tomorrow = mounted ? day(new Date(Date.now() + 86_400_000)) : null;
-    const date = day(d) === today ? "Today"
-      : day(d) === tomorrow ? "Tomorrow"
-      : new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: tz }).format(d);
-    const when = `${date}, ${time}`;
-    return tz ? `${when} ${zoneLabel(tz, iso)}` : when;
-  }
+  // "Today, 5:10 PM WAT" in the webinar's time zone.
+  const fmt = (iso: string) => formatSessionTime(iso, webinar.timezone, mounted);
 
   const targetTime = useMemo(() => {
     if (webinar.is_automated) {
@@ -443,12 +429,3 @@ function EmbedForm() {
   );
 }
 
-// "WAT" for Lagos (browsers often say "GMT+1"); otherwise the browser's short name.
-function zoneLabel(tz: string, iso: string) {
-  if (tz === "Africa/Lagos") return "WAT";
-  try {
-    return new Intl.DateTimeFormat("en", { timeZone: tz, timeZoneName: "short" }).formatToParts(new Date(iso)).find((x) => x.type === "timeZoneName")?.value ?? tz;
-  } catch {
-    return tz;
-  }
-}
